@@ -33,6 +33,8 @@ public static class IconCache
 {
     private static readonly Dictionary<string, BitmapImage> _cache = new();
     private static readonly HashSet<string> _retrying = new();
+    // Caché negativa: clave -> instante hasta el cual no se reintenta la descarga. Protegida por _lock.
+    private static readonly Dictionary<string, DateTime> _failedUntil = new();
     private static readonly object _lock = new();
     private static bool _preloaded;
 
@@ -41,7 +43,7 @@ public static class IconCache
 
     /// <summary>
     /// Se dispara con la clave del ícono cuando termina de descargarse en segundo plano
-    /// (el intento rápido inicial había fallado). Permite que un dock/panel ya abierto
+    /// (Get nunca descarga en el hilo del llamador). Permite que un dock/panel ya abierto
     /// reemplace la inicial de respaldo sin esperar a la próxima apertura. Puede llegar
     /// en cualquier hilo: quien se suscriba debe marshalear al de UI.
     /// </summary>
@@ -57,9 +59,11 @@ public static class IconCache
     public static string KeyFor(AppEntry app) =>
         app.HasCustomIcon ? app.IconPath : AppEntry.FaviconFor(app.Url);
 
-    /// <summary>Obtiene el BitmapImage cacheado para una clave, cargándolo si hace falta.
-    /// Devuelve null si la clave es vacía o la carga falla. Ante un fallo de descarga,
-    /// dispara un reintento en segundo plano con fuentes alternativas.</summary>
+    /// <summary>Obtiene el BitmapImage cacheado para una clave. NUNCA toca la red: para
+    /// claves http devuelve lo que haya en memoria/disco y, si no hay nada, devuelve null
+    /// y lanza la descarga en segundo plano (al terminar se dispara <see cref="IconUpdated"/>).
+    /// Las rutas locales (ícono custom) se leen de forma sincrónica. Devuelve null si la
+    /// clave es vacía o la carga falla.</summary>
     public static BitmapImage? Get(string? key)
     {
         if (string.IsNullOrEmpty(key)) return null;
@@ -67,18 +71,18 @@ public static class IconCache
         var cached = TryGetCached(key);
         if (cached != null) return cached;
 
-        // Intento rápido (una sola fuente) para no bloquear el hilo de UI más de lo
-        // estrictamente necesario.
-        var img = Load(key, allowFallback: false, out var bytes);
-        if (img != null)
+        if (IsHttp(key))
         {
-            StoreRemote(key, img, bytes);
-            return img;
+            // La UI no debe esperar a la red: descarga en segundo plano, mientras tanto
+            // quien llama muestra la inicial de respaldo.
+            RetryInBackground(key);
+            return null;
         }
 
-        // Falló el intento rápido: reintentar en segundo plano con fuentes alternativas.
-        RetryInBackground(key);
-        return null;
+        // Ruta local: lectura de disco rápida, se mantiene sincrónica.
+        var img = Load(key, out var bytes);
+        if (img != null) StoreRemote(key, img, bytes);
+        return img;
     }
 
     /// <summary>Busca la clave en memoria y luego en el caché de disco, SIN tocar la red.
@@ -118,25 +122,37 @@ public static class IconCache
         lock (_lock)
         {
             if (_cache.ContainsKey(key)) return;
+            // Caché negativa: si falló hace poco, no volver a golpear la red en cada Get.
+            if (_failedUntil.TryGetValue(key, out var until) && DateTime.UtcNow < until) return;
             if (!_retrying.Add(key)) return; // ya hay un reintento en curso para esta clave
         }
 
         Task.Run(() =>
         {
-            var img = Load(key, allowFallback: true, out var bytes);
-            if (img != null)
+            try
             {
-                StoreRemote(key, img, bytes);
-                IconUpdated?.Invoke(key); // el panel ya podría estar mostrando la inicial de respaldo
+                var img = Load(key, out var bytes);
+                if (img != null)
+                {
+                    StoreRemote(key, img, bytes);
+                    lock (_lock) { _failedUntil.Remove(key); }
+                    IconUpdated?.Invoke(key); // el panel ya podría estar mostrando la inicial de respaldo
+                }
+                else
+                {
+                    lock (_lock) { _failedUntil[key] = DateTime.UtcNow.AddMinutes(5); }
+                }
             }
-            lock (_lock) { _retrying.Remove(key); }
+            finally
+            {
+                // En finally para que una excepción no deje la clave trabada como "en curso".
+                lock (_lock) { _retrying.Remove(key); }
+            }
         });
     }
 
-    /// <param name="allowFallback">Si es true, recorre fuentes alternativas y reintenta
-    /// ante errores transitorios. Si es false, prueba una sola fuente.</param>
     /// <param name="raw">Bytes crudos de la imagen, para poder respaldarla en disco.</param>
-    private static BitmapImage? Load(string key, bool allowFallback, out byte[]? raw)
+    private static BitmapImage? Load(string key, out byte[]? raw)
     {
         raw = null;
         try
@@ -149,7 +165,7 @@ public static class IconCache
             // se cacheaban imágenes vacías. Cargando los bytes a un stream, la imagen
             // queda completa y congelable.
             if (IsHttp(key))
-                bytes = allowFallback ? DownloadWithFallback(key) : DownloadOnce(key);
+                bytes = DownloadWithFallback(key); // bloqueante: solo desde Task.Run
             else
                 bytes = File.ReadAllBytes(key); // ruta de archivo local (ícono custom)
 
@@ -220,32 +236,27 @@ public static class IconCache
         catch { return null; }
     }
 
-    /// <summary>Una sola descarga, sin reintentos ni fuentes alternativas.</summary>
-    private static byte[]? DownloadOnce(string url)
-    {
-        try
-        {
-            var bytes = _http.GetByteArrayAsync(url).GetAwaiter().GetResult();
-            return bytes is { Length: > 0 } ? bytes : null;
-        }
-        catch { return null; }
-    }
-
     /// <summary>Recorre las fuentes de favicon en orden, reintentando cada una ante
-    /// errores transitorios. Devuelve los bytes de la primera que responda, o null.</summary>
+    /// errores transitorios. Devuelve los bytes de la primera que responda, o null.
+    /// Bloquea el hilo: SOLO llamar desde Task.Run, nunca desde el hilo de UI.</summary>
     private static byte[]? DownloadWithFallback(string primaryUrl)
     {
         foreach (var url in FaviconSources(primaryUrl))
         {
             for (int attempt = 1; attempt <= MaxAttemptsPerSource; attempt++)
             {
+                long t0 = PerfLog.Now();
                 try
                 {
                     var bytes = _http.GetByteArrayAsync(url).GetAwaiter().GetResult();
+                    if (DebugLog.Enabled)
+                        DebugLog.Write($"[perf] favicon {url} intento {attempt} {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F1} ms ok {bytes?.Length ?? 0} bytes");
                     if (bytes is { Length: > 0 }) return bytes;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    if (DebugLog.Enabled)
+                        DebugLog.Write($"[perf] favicon {url} intento {attempt} {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F1} ms error {ex.GetType().Name}");
                     if (attempt < MaxAttemptsPerSource)
                         Thread.Sleep(200 * attempt); // backoff corto antes de reintentar
                 }
@@ -322,9 +333,10 @@ public static class IconCache
                 // Memoria o disco primero: evita salir a la red por algo ya respaldado.
                 if (TryGetCached(key) != null) continue;
 
-                // En la precarga usamos la cadena completa de fuentes y reintentos.
-                var img = Load(key, allowFallback: true, out var bytes);
-                if (img != null) StoreRemote(key, img, bytes);
+                // Rutas locales no hace falta precargarlas. Las http pasan por
+                // RetryInBackground (cadena completa de fuentes, _retrying, caché negativa
+                // y aviso por IconUpdated).
+                if (IsHttp(key)) RetryInBackground(key);
             }
         });
     }

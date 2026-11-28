@@ -44,6 +44,10 @@ internal sealed class IconDragReorder
     /// <summary>True mientras hay un arrastre en curso (el dock no debe colapsar).</summary>
     public bool IsDragging => _dragging;
 
+    /// <summary>True con un ícono presionado o arrastrándose. Reconstruir la UI en ese
+    /// momento quita el ícono con el mouse capturado (LostMouseCapture) y pierde el clic o el drop.</summary>
+    public bool IsBusy => _pressed != null;
+
     /// <summary>Conecta un ícono: el clic se dispara al soltar sin haber arrastrado.</summary>
     public void Attach(FrameworkElement el, string key, Action onClick)
     {

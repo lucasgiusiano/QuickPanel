@@ -90,7 +90,7 @@ public static class AppEditing
 
             // El historial de otro sitio no sirve para la nueva URL.
             if (!string.Equals(OldHost(), NewHost(), StringComparison.OrdinalIgnoreCase))
-                app.History.Clear();
+                HistoryStore.Clear(app.Id);
 
             app.Url     = dlg.ResultUrl;
             app.Favicon = AppEntry.FaviconFor(dlg.ResultUrl);

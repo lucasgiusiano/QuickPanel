@@ -7,6 +7,7 @@ public static class Win32
 {
     public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
     public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+    public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
     public const int OBJID_WINDOW = 0;
 
     public const int GWLP_HWNDPARENT = -8;
@@ -88,6 +89,34 @@ public const uint DWMWA_COLOR_NONE  = 0xFFFFFFFE;
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    public static extern bool SetCursorPos(int x, int y);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT ptScreenPos; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    public const int CURSOR_SHOWING = 0x00000001;
+    public const int CURSOR_SUPPRESSED = 0x00000002; // táctil/lápiz: el sistema suprime el cursor
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCapture();
+
+    [DllImport("user32.dll")]
+    public static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
+
+    /// <summary>Flags del cursor global (CURSOR_SHOWING = visible), o null si la consulta falla.</summary>
+    public static int? GetCursorFlags()
+    {
+        var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        return GetCursorInfo(ref ci) ? ci.flags : null;
+    }
 
     public const uint GW_OWNER = 4;
 

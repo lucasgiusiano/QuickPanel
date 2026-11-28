@@ -72,6 +72,7 @@ public static class SyncMerger
         dst.SyncInterval  = local.SyncInterval;
 
         dst.LiteMode        = local.LiteMode;
+        dst.LowMemoryWhenHidden = local.LowMemoryWhenHidden;
         dst.DockScale       = local.DockScale;
         dst.AnchorMode      = local.AnchorMode;
         dst.DesktopMonitors = local.DesktopMonitors;

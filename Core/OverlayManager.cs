@@ -226,6 +226,7 @@ public sealed class OverlayManager : IDisposable
     /// de la barra.</summary>
     public void OpenApp(AppEntry app, double originRelY, PanelGeometry.Rect? iconRectDip = null)
     {
+        long t0 = PerfLog.Now();
         CloseMenu();
 
         // Una apertura nueva interrumpe la animación en curso (si la hay).
@@ -258,12 +259,22 @@ public sealed class OverlayManager : IDisposable
         // Sin animación, o ya visible (nada que desplegar): comportamiento clásico.
         if (anim == PanelAnimation.Off || existing?.IsShownToUser == true)
         {
-            if (existing != null) existing.ShowAndFocus();
-            else CreatePanel(app, originRelY, cloaked: false).Show();
+            if (existing != null)
+            {
+                existing.OpenStartTs = t0;
+                existing.ShowAndFocus();
+            }
+            else
+            {
+                var created = CreatePanel(app, originRelY, cloaked: false);
+                created.OpenStartTs = t0;
+                created.Show();
+            }
+            if (DebugLog.Enabled) PerfLog.Since($"open {app.Name} shown", t0);
             return;
         }
 
-        _ = RevealAsync(app, existing, originRelY, anim, iconRectDip);
+        _ = RevealAsync(app, existing, originRelY, anim, iconRectDip, t0);
     }
 
     /// <summary>Crea el panel de una app y lo registra (sin mostrarlo).</summary>
@@ -331,7 +342,7 @@ public sealed class OverlayManager : IDisposable
     /// 4. El doble se desvanece encima.
     /// </summary>
     private async Task RevealAsync(AppEntry app, AppHostWindow? existing, double originRelY,
-                                   PanelAnimation anim, PanelGeometry.Rect? iconRectDip)
+                                   PanelAnimation anim, PanelGeometry.Rect? iconRectDip, long t0)
     {
         int ticket = _revealTicket;
         AppHostWindow? win = existing;
@@ -350,10 +361,11 @@ public sealed class OverlayManager : IDisposable
 
             await firstFrame;                       // el doble ya se ve y está animando
             if (ticket != _revealTicket) return;
+            if (DebugLog.Enabled) PerfLog.Since($"open {app.Name} first-frame", t0);
 
             // Trabajo pesado del panel real, ahora que la animación ya arrancó.
-            if (win != null) win.ShowCloaked();
-            else { win = CreatePanel(app, originRelY, cloaked: true); win.Show(); }
+            if (win != null) { win.OpenStartTs = t0; win.ShowCloaked(); }
+            else { win = CreatePanel(app, originRelY, cloaked: true); win.OpenStartTs = t0; win.Show(); }
 
             await uncover;
             if (ticket != _revealTicket) return;
@@ -368,8 +380,8 @@ public sealed class OverlayManager : IDisposable
             // Ante cualquier falla de la animación, el panel igual tiene que aparecer.
             if (ticket != _revealTicket) return;
             try { proxy.HideNow(); } catch { }
-            if (win == null) { win = CreatePanel(app, originRelY, cloaked: false); win.Show(); }
-            else if (!win.IsClosed) win.Reveal();
+            if (win == null) { win = CreatePanel(app, originRelY, cloaked: false); win.OpenStartTs = t0; win.Show(); }
+            else if (!win.IsClosed) { win.OpenStartTs = t0; win.Reveal(); }
         }
     }
 
@@ -492,7 +504,7 @@ public sealed class OverlayManager : IDisposable
     {
         bool show = SettingsService.Current.ShowBadges;
         _button?.SetBadge(show ? UnreadTotal : 0);
-        _dock?.RebuildApps(); // refresca badges por app en la barra
+        _dock?.RequestRebuild(); // refresca badges por app en la barra (coalescido)
         UnreadUpdated?.Invoke();
     }
 

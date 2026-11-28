@@ -51,7 +51,7 @@ public partial class AppHostWindow : Window
     public event Action<AppHostWindow>? UnreadChanged;
 
     /// <summary>Oculta el panel (invocado por hotkey).</summary>
-    public void HideFromHotkey() => HidePanel();
+    public void HideFromHotkey() => HidePanel("hotkey");
 
     public AppHostWindow(
         AppEntry app, IntPtr edgeHwnd, PanelSide side, double originRelY,
@@ -79,6 +79,11 @@ public partial class AppHostWindow : Window
         {
             IsClosed = true;
             _previewTimer?.Stop();
+            _firstCaptureTimer?.Stop();
+            _retryTimer?.Stop();
+            _netTimer?.Stop();
+            // Evento estático: sin esto cada panel cerrado quedaría vivo para siempre.
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
             _firstContent.TrySetResult(false);
         };
         Loaded += async (_, _) =>
@@ -162,6 +167,9 @@ public partial class AppHostWindow : Window
         Win32.SetCloak(new WindowInteropHelper(this).Handle, cloaked);
     }
 
+    /// <summary>Marca de PerfLog.Now() del inicio de la apertura en curso (0 = sin medir). Solo diagnóstico.</summary>
+    public long OpenStartTs { get; set; }
+
     /// <summary>Geometría que tendrá el panel al mostrarse (destino de la animación).</summary>
     public PanelGeometry.Rect TargetRect() => _computeBounds(EffectiveWidth);
 
@@ -186,6 +194,7 @@ public partial class AppHostWindow : Window
     public bool Reveal()
     {
         if (IsClosed || _hidden) return false;
+        if (DebugLog.Enabled) PerfLog.Since($"open {_app.Name} reveal", OpenStartTs);
         SetCloaked(false);
         AnchorToEdge();
         Activate();
@@ -206,32 +215,201 @@ public partial class AppHostWindow : Window
     private void StartPreviewCapture()
     {
         if (SettingsService.Current.PanelAnimation == PanelAnimation.Off) return;
-        _previewTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _previewTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _previewTimer.Tick -= OnPreviewTick;
         _previewTimer.Tick += OnPreviewTick;
         _previewTimer.Start();
+        if (_firstContent.Task.IsCompleted) ScheduleFirstCapture();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _firstCaptureTimer;
+
+    /// <summary>Programa la primera captura (2.5 s: las web apps siguen pintando tras cargar).
+    /// Solo mientras no haya ninguna captura; reiniciable. Hilo de UI.</summary>
+    private void ScheduleFirstCapture()
+    {
+        if (IsClosed || _lastCaptureUtc != DateTime.MinValue) return;
+        if (_firstCaptureTimer == null)
+        {
+            _firstCaptureTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+            _firstCaptureTimer.Tick += async (_, _) => { _firstCaptureTimer.Stop(); await CapturePreviewAsync(); };
+        }
+        _firstCaptureTimer.Stop();
+        _firstCaptureTimer.Start();
+    }
+
+    // ── Reintentos de carga y recuperación de fallas ──
+
+    private static readonly TimeSpan[] RetryDelays =
+    {
+        TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10),
+        TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60)
+    };
+    private bool _retryOnResume; // reintento pendiente porque el panel estaba suspendido
+    // La última falla relevante fue de red (reseteada por un éxito). Distinta de _lastNavOk,
+    // que solo gobierna capturas: acá evita recargar durante la carga inicial o ante errores no-de-red.
+    private bool _netFailed;
+    private int _retryCount; // solo un éxito de navegación (o volver la red) lo reinicia: tope real, sin bucle
+    private System.Windows.Threading.DispatcherTimer? _retryTimer;
+    private System.Windows.Threading.DispatcherTimer? _netTimer;
+    private CoreWebView2Environment? _webEnv; // el usado por este panel (para ResetAsync si muere el browser)
+    private readonly Queue<DateTime> _renderCrashes = new();
+
+    /// <summary>Errores de red que justifican reintentar. ConnectionAborted queda afuera
+    /// (llegan así los mailto:/tel:) y OperationCanceled también (lo cancela NavigationStarting).</summary>
+    private static bool IsRetryableNetError(CoreWebView2WebErrorStatus st) =>
+        st is CoreWebView2WebErrorStatus.ServerUnreachable
+            or CoreWebView2WebErrorStatus.Timeout
+            or CoreWebView2WebErrorStatus.ConnectionReset
+            or CoreWebView2WebErrorStatus.Disconnected
+            or CoreWebView2WebErrorStatus.CannotConnect
+            or CoreWebView2WebErrorStatus.HostNameNotResolved;
+
+    private void ScheduleRetry()
+    {
+        if (IsClosed || _retryCount >= RetryDelays.Length) return;
+        if (_retryTimer?.IsEnabled == true) return;
+
+        if (_retryTimer == null)
+        {
+            _retryTimer = new System.Windows.Threading.DispatcherTimer();
+            _retryTimer.Tick += (_, _) =>
+            {
+                _retryTimer.Stop();
+                if (IsClosed) return;
+                RetryNavigation();
+            };
+        }
+        _retryTimer.Interval = RetryDelays[_retryCount++];
+        _retryTimer.Start();
+    }
+
+    /// <summary>Reintenta la carga: si nunca hubo página navega a la URL de la app, si no recarga.</summary>
+    private void RetryNavigation()
+    {
+        if (IsClosed) return;
+        // Suspendido (Modo Lite): Navigate/Reload reanudan solos y romperían el ahorro;
+        // se pospone hasta ResumeIfSuspended.
+        if (_suspended) { _retryOnResume = true; return; }
+        try
+        {
+            // Dentro del try: el getter puede lanzar tras un crash o dispose del WebView.
+            if (Web.CoreWebView2 == null) return;
+            var src = Web.CoreWebView2.Source;
+            if (string.IsNullOrEmpty(src) || src == "about:blank") Web.CoreWebView2.Navigate(_app.Url);
+            else Web.CoreWebView2.Reload();
+        }
+        catch { /* el WebView puede estar muriendo: ProcessFailed se ocupa */ }
+    }
+
+    // Llega en un hilo del sistema.
+    private void OnNetworkAvailabilityChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
+    {
+        if (!e.IsAvailable) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsClosed || !_netFailed) return;
+            if (_netTimer == null)
+            {
+                // Pequeña espera: al volver la red, DNS/adaptador tardan un instante en estar listos.
+                _netTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                _netTimer.Tick += (_, _) =>
+                {
+                    _netTimer.Stop();
+                    if (IsClosed || !_netFailed) return;
+                    _retryCount = 0;
+                    _retryTimer?.Stop();
+                    RetryNavigation();
+                };
+            }
+            _netTimer.Stop();
+            _netTimer.Start();
+        });
+    }
+
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        switch (e.ProcessFailedKind)
+        {
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+            {
+                if (IsClosed) return;
+                var now = DateTime.UtcNow;
+                while (_renderCrashes.Count > 0 && now - _renderCrashes.Peek() > TimeSpan.FromMinutes(1))
+                    _renderCrashes.Dequeue();
+
+                if (_renderCrashes.Count < 3)
+                {
+                    _renderCrashes.Enqueue(now);
+                    if (DebugLog.Enabled) DebugLog.Write($"Render process exited ({_app.Name}): recargando.");
+                    Dispatcher.BeginInvoke(RetryNavigation);
+                }
+                else
+                {
+                    if (DebugLog.Enabled) DebugLog.Write($"Render process exited ({_app.Name}): demasiados cierres seguidos, no se recarga.");
+                }
+                break;
+            }
+            case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
+                if (DebugLog.Enabled) DebugLog.Write($"Render process unresponsive ({_app.Name}).");
+                break;
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+            {
+                if (DebugLog.Enabled) DebugLog.Write($"Browser process exited ({_app.Name}): se cierra el panel.");
+                var env = _webEnv;
+                if (env != null) _ = WebViewEnvironment.ResetAsync(env);
+                // Diferido: no disponer el WebView dentro de su propio evento.
+                Dispatcher.BeginInvoke(() => { if (!IsClosed) ForceClose(); });
+                break;
+            }
+        }
     }
 
     private async void OnPreviewTick(object? sender, EventArgs e) => await CapturePreviewAsync();
 
+    // Captura en curso (evita solapar dos) y última captura exitosa (límite de frecuencia).
+    private bool _capturing;
+    private DateTime _lastCaptureUtc = DateTime.MinValue;
+    // La última navegación terminó bien: no se captura una página de error.
+    private bool _lastNavOk;
+
     private async Task CapturePreviewAsync()
     {
-        if (IsClosed || _hidden || _cloaked || _suspended || Web.CoreWebView2 == null) return;
+        if (IsClosed || _capturing || !IsShownToUser || !IsActive || _suspended || !_lastNavOk
+            || Web.CoreWebView2 == null
+            || DateTime.UtcNow - _lastCaptureUtc < TimeSpan.FromSeconds(20)) return;
+
+        _capturing = true;
         try
         {
+            // Captura en el hilo de UI (lo exige WebView2); solo la decodificación va aparte.
             using var ms = new MemoryStream();
             await Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, ms);
-            if (ms.Length == 0) return;
-            ms.Position = 0;
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.StreamSource = ms;
-            img.EndInit();
-            img.Freeze();
+            var bytes = ms.ToArray();
+            if (bytes.Length == 0) return;
+
+            // Leído en el hilo de UI: el Task.Run no debe tocar objetos WPF de la ventana.
+            // DIPs (no píxeles físicos): la vista previa solo se estira dentro de la animación.
+            int decodeW = (int)Math.Round(ActualWidth > 0 ? ActualWidth : Width);
+
+            var img = await Task.Run(() =>
+            {
+                var b = new BitmapImage();
+                b.BeginInit();
+                b.CacheOption = BitmapCacheOption.OnLoad;
+                b.StreamSource = new MemoryStream(bytes);
+                if (decodeW > 0) b.DecodePixelWidth = decodeW;
+                b.EndInit();
+                b.Freeze();
+                return b;
+            });
+
+            if (IsClosed) return;
             PanelPreviewCache.Set(_app.Id, img);
+            _lastCaptureUtc = DateTime.UtcNow;
         }
         catch { /* navegando / sin contenido todavía: se reintenta en el próximo tick */ }
+        finally { _capturing = false; }
     }
 
     /// <summary>
@@ -296,7 +474,7 @@ public partial class AppHostWindow : Window
         _app.CustomWidth    = newW;
         _app.UseCustomWidth = true;
         SettingsService.TouchItem(_app.Id);
-        SettingsService.Save();
+        SettingsService.SaveSoon(); // se llama en cada DragDelta: coalescer la escritura
 
         if (wasLinked) UpdateSizeLock();
     }
@@ -374,12 +552,19 @@ public partial class AppHostWindow : Window
             // Chromium (GPU, red, storage…) se comparten en vez de duplicarse por app.
             // El aislamiento de sesión se logra con un perfil nombrado por app.
             var env = await WebViewEnvironment.GetAsync();
+            if (IsClosed) return; // el panel se cerró mientras se creaba el environment
+            _webEnv = env;
 
             var controllerOptions = env.CreateCoreWebView2ControllerOptions();
             controllerOptions.ProfileName = WebViewEnvironment.ProfileNameFor(_app.Id);
             controllerOptions.IsInPrivateModeEnabled = false;
 
             await Web.EnsureCoreWebView2Async(env, controllerOptions);
+            if (IsClosed) return;
+
+            // Primero de todo, antes de cualquier otro await: fallas de procesos de WebView2
+            // (render caído, browser muerto).
+            Web.CoreWebView2.ProcessFailed += OnProcessFailed;
 
             var s = Web.CoreWebView2.Settings;
             s.AreDefaultContextMenusEnabled = true;
@@ -436,21 +621,43 @@ public partial class AppHostWindow : Window
             Web.ZoomFactor = _app.ZoomFactor <= 0 ? 1.0 : _app.ZoomFactor;
             Web.ZoomFactorChanged += (_, _) =>
             {
+                // El set inicial de Web.ZoomFactor también puede disparar el evento.
+                if (_app.ZoomFactor == Web.ZoomFactor) return;
                 _app.ZoomFactor = Web.ZoomFactor;
-                SettingsService.Save();
+                SettingsService.SaveSoon();
             };
 
             // Primera carga: habilita el final de la animación de apertura y toma la primera
             // captura un momento después (las web apps siguen pintando tras cargar).
-            Web.CoreWebView2.NavigationCompleted += (_, _) =>
+            Web.CoreWebView2.NavigationCompleted += (_, e) =>
             {
-                if (_firstContent.TrySetResult(true))
+                // OperationCanceled: el propio NavigationStarting cancela las navegaciones a otro
+                // dominio; ConnectionAborted: los esquemas externos (mailto:/tel:/whatsapp:).
+                // Ninguno rompe la página visible, así que no invalidan la captura.
+                if (e.IsSuccess) _lastNavOk = true;
+                else if (e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled
+                                                  or CoreWebView2WebErrorStatus.ConnectionAborted))
+                    _lastNavOk = false;
+
+                // Se completa aunque falle, para no trabar la animación de apertura.
+                bool first = _firstContent.TrySetResult(true);
+                if (OpenStartTs != 0)
                 {
-                    var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-                    t.Tick += async (_, _) => { t.Stop(); await CapturePreviewAsync(); };
-                    t.Start();
+                    if (DebugLog.Enabled) PerfLog.Since($"open {_app.Name} first-navigation-completed", OpenStartTs);
+                    OpenStartTs = 0; // solo el primero tras cada apertura
                 }
+                // También si la primera carga falló y una recarga posterior salió bien.
+                if (first || (e.IsSuccess && _lastCaptureUtc == DateTime.MinValue))
+                    ScheduleFirstCapture();
+
+                // Reintentos ante fallas de red; un éxito reinicia el contador.
+                if (e.IsSuccess) { _netFailed = false; _retryCount = 0; _retryTimer?.Stop(); }
+                else if (IsRetryableNetError(e.WebErrorStatus)) { _netFailed = true; ScheduleRetry(); }
             };
+
+            // Al volver la red, reintentar si la página quedó sin cargar. Estático: se
+            // desuscribe en Closed/OnClosing.
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 
             Web.CoreWebView2.Navigate(_app.Url);
         }
@@ -461,6 +668,7 @@ public partial class AppHostWindow : Window
             // asumimos que el panel simplemente no llegó a abrirse, sin avisar nada.
             _firstContent.TrySetResult(false);
             if ((uint)ex.HResult == 0x80004004) { ForceClose(); return; }
+            if (IsClosed) return; // ya cerrado: no mostrar "WebView2 falló" por un panel que no existe
 
             MessageBox.Show(string.Format(Loc.T("AppHost_WebView2Failed"), ex.Message),
                 "QuickPanel", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -546,13 +754,34 @@ public partial class AppHostWindow : Window
     /// es lo que deja el WebView en blanco). No destruye el WebView: conserva
     /// sesión y página en memoria.
     /// </summary>
-    private void HidePanel()
+    private void HidePanel(string reason = "?")
     {
+        if (DebugLog.Enabled)
+            DebugLog.Write($"HidePanel app={_app.Name} reason={reason} cursorFlags={Win32.GetCursorFlags()}");
+
+        // Soltar cualquier captura de mouse y el foco de teclado antes de ocultar: un Hide()
+        // con el mouse capturado por el panel es una de las sospechas del cursor que desaparece.
+        // Solo lo propio: la captura puede estar en la HWND hija de WebView2 (IsChild la cubre)
+        // y ClearFocus es global al hilo, así que solo si el foco está dentro de este panel.
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var cap = Win32.GetCapture();
+        if (cap != IntPtr.Zero && (cap == hwnd || Win32.IsChild(hwnd, cap))) Win32.ReleaseCapture();
+        if (IsKeyboardFocusWithin) System.Windows.Input.Keyboard.ClearFocus();
+
         _hidden = true;
         _previewTimer?.Stop();
+        _firstCaptureTimer?.Stop();
         Hide();
         // Si se ocultó a mitad de la animación de apertura, que no quede encubierto.
         if (_cloaked) SetCloaked(false);
+
+        // Reposo ligero (sin Modo Lite): nivel de memoria Low, SIN suspender, para que el
+        // panel siga recibiendo notificaciones. ResumeIfSuspended lo restaura al mostrarlo.
+        if (SettingsService.Current.LowMemoryWhenHidden && !_app.KeepAlive && Web.CoreWebView2 != null)
+        {
+            try { Web.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; }
+            catch { }
+        }
 
         // Modo Lite: bajar memoria de inmediato y suspender tras unos segundos
         // (si el panel sigue oculto). Conserva sesión; reabrir lo reactiva.
@@ -568,6 +797,51 @@ public partial class AppHostWindow : Window
             _suspendTimer.Tick += OnSuspendTick;
             _suspendTimer.Start();
         }
+
+        _ = CheckCursorAfterHideAsync();
+    }
+
+    /// <summary>Mitigación del cursor que desaparece tras ocultar el panel: si 60 ms después
+    /// el cursor global está oculto, lo "empuja" 1 px y lo devuelve (fuerza a Windows a
+    /// reevaluar el cursor) y registra el resultado. No usa ShowCursor. No toca objetos WPF
+    /// salvo IsClosed.</summary>
+    private async Task CheckCursorAfterHideAsync()
+    {
+        try
+        {
+            await Task.Delay(60);
+            if (IsClosed) return;
+
+            var flags = Win32.GetCursorFlags();
+            if (flags == null)
+            {
+                if (DebugLog.Enabled) DebugLog.Write("GetCursorInfo falló tras Hide");
+                return;
+            }
+            // Visible, o suprimido por táctil/lápiz: no es el bug, no tocar nada.
+            if ((flags.Value & (Win32.CURSOR_SHOWING | Win32.CURSOR_SUPPRESSED)) != 0)
+            {
+                if (DebugLog.Enabled) DebugLog.Write($"cursor visible/suprimido tras Hide flags={flags}");
+                return;
+            }
+
+            if (DebugLog.Enabled) DebugLog.Write("cursor oculto tras Hide: se empuja 1 px");
+            if (Win32.GetCursorPos(out var p))
+            {
+                Win32.SetCursorPos(p.X + 1, p.Y);
+                // Si no se movió (borde de pantalla o ClipCursor), probar hacia el otro lado.
+                if (Win32.GetCursorPos(out var moved) && moved.X == p.X && moved.Y == p.Y)
+                    Win32.SetCursorPos(p.X - 1, p.Y);
+                Win32.SetCursorPos(p.X, p.Y);
+                if (DebugLog.Enabled && Win32.GetCursorPos(out var fin))
+                    DebugLog.Write($"cursor tras empujón pos=({fin.X},{fin.Y}) original=({p.X},{p.Y})");
+            }
+
+            await Task.Delay(240); // ≈300 ms en total desde el Hide
+            if (IsClosed) return;
+            if (DebugLog.Enabled) DebugLog.Write($"cursor tras empujón flags={Win32.GetCursorFlags()}");
+        }
+        catch { /* diagnóstico/mitigación: nunca debe romper el ocultado */ }
     }
 
     private System.Windows.Threading.DispatcherTimer? _suspendTimer;
@@ -590,7 +864,16 @@ public partial class AppHostWindow : Window
         if (Web.CoreWebView2 == null) return;
         try
         {
-            if (_suspended) { Web.CoreWebView2.Resume(); _suspended = false; }
+            if (_suspended)
+            {
+                Web.CoreWebView2.Resume();
+                _suspended = false;
+                if (_retryOnResume)
+                {
+                    _retryOnResume = false;
+                    if (_netFailed) RetryNavigation(); // solo si la última falla fue de red
+                }
+            }
             // Restaurar memoria a nivel normal al volver a usar el panel.
             Web.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
         }
@@ -625,12 +908,14 @@ public partial class AppHostWindow : Window
 
     public void ForceClose()
     {
+        // Idempotente: varios paneles/eventos pueden pedir el cierre del mismo panel.
+        if (IsClosed) return;
         _forceClose = true;
-        Close();
+        try { Close(); } catch (InvalidOperationException) { /* ya se está cerrando */ }
     }
 
     private void BtnReload_Click(object sender, RoutedEventArgs e) => Web.CoreWebView2?.Reload();
-    private void BtnMinimize_Click(object sender, RoutedEventArgs e) => HidePanel();
+    private void BtnMinimize_Click(object sender, RoutedEventArgs e) => HidePanel("minimize");
     private void BtnClose_Click(object sender, RoutedEventArgs e) => ForceClose();
 
     /// <summary>
@@ -720,24 +1005,27 @@ public partial class AppHostWindow : Window
     private void RecordHistory(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
-        var h = _app.History;
-        h.RemoveAll(u => string.Equals(u, url, StringComparison.OrdinalIgnoreCase));
-        h.Insert(0, url);
-        if (h.Count > 20) h.RemoveRange(20, h.Count - 20);
-        SettingsService.Save();
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return; // excluye about:blank, etc.
+
+        var current = HistoryStore.Get(_app.Id);
+        if (current.Count > 0 && string.Equals(current[0], url, StringComparison.OrdinalIgnoreCase)) return;
+
+        HistoryStore.Record(_app.Id, url);
     }
 
     private void BtnHistory_Click(object sender, RoutedEventArgs e)
     {
         var menu = new System.Windows.Controls.ContextMenu();
-        if (_app.History.Count == 0)
+        var history = HistoryStore.Get(_app.Id);
+        if (history.Count == 0)
         {
             menu.Items.Add(new System.Windows.Controls.MenuItem
             { Header = Loc.T("AppHost_NoHistory"), IsEnabled = false });
         }
         else
         {
-            foreach (var url in _app.History)
+            foreach (var url in history)
             {
                 var item = new System.Windows.Controls.MenuItem { Header = Shorten(url) };
                 var target = url;
@@ -799,7 +1087,7 @@ public partial class AppHostWindow : Window
             // Para dejarlo abierto mientras se usa otra app está el pin.
             if (_edgeHwnd != IntPtr.Zero && Win32.GetForegroundWindow() != _edgeHwnd) return;
 
-            HidePanel();
+            HidePanel("deactivated");
         });
     }
 
@@ -894,14 +1182,15 @@ public partial class AppHostWindow : Window
         if (!_forceClose)
         {
             e.Cancel = true;
-            HidePanel();
+            HidePanel("closing");
             return;
         }
         try { _suspendTimer?.Stop(); } catch { }
         // El evento es estático y hay un panel por app abierta: sin esto, cada panel
         // cerrado quedaría vivo por siempre colgado del caché de íconos.
         try { IconCache.IconUpdated -= OnIconUpdated; } catch { }
-        try { Web.Dispose(); } catch { }
+        try { System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged; } catch { }
+        try { Web.Dispose(); } catch { } // con el browser muerto puede lanzar
         base.OnClosing(e);
     }
 }

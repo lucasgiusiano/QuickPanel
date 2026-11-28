@@ -78,7 +78,9 @@ public sealed class EdgeWindowMonitor : IDisposable, IHotkeyTarget
 
         _locationHook = Win32.SetWinEventHook(
             Win32.EVENT_OBJECT_LOCATIONCHANGE, Win32.EVENT_OBJECT_LOCATIONCHANGE,
-            IntPtr.Zero, _locationDelegate, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
+            IntPtr.Zero, _locationDelegate, 0, 0,
+            // SKIPOWNPROCESS: los eventos de nuestras propias ventanas no interesan (solo las del navegador).
+            Win32.WINEVENT_OUTOFCONTEXT | Win32.WINEVENT_SKIPOWNPROCESS);
 
         _scanTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _scanTimer.Tick += (_, _) => Scan();
@@ -108,10 +110,26 @@ public sealed class EdgeWindowMonitor : IDisposable, IHotkeyTarget
         _desktopOverlays.Clear();
     }
 
+    /// <summary>Caché pid → nombre de proceso (TTL 60 s) para no llamar Process.GetProcessById por
+    /// cada ventana Chrome_WidgetWin_1 en cada scan. "" = no se pudo resolver (no es el navegador).
+    /// Solo se toca desde el hilo de UI (DispatcherTimer), por eso no lleva lock.</summary>
+    private readonly Dictionary<uint, (string Name, DateTime Until)> _procNameCache = new();
+    private static readonly TimeSpan ProcNameTtl = TimeSpan.FromSeconds(60);
+    private DateTime _lastCachePrune = DateTime.UtcNow;
+
     private void Scan()
     {
         // Escritorio y navegador son excluyentes: en escritorio no se anclan navegadores.
         if (DesktopMode) return;
+
+        // Podar entradas vencidas, como mucho una vez por TTL.
+        var now = DateTime.UtcNow;
+        if (now - _lastCachePrune >= ProcNameTtl)
+        {
+            _lastCachePrune = now;
+            foreach (var pid in _procNameCache.Where(kv => kv.Value.Until <= now).Select(kv => kv.Key).ToList())
+                _procNameCache.Remove(pid);
+        }
 
         var found = new HashSet<IntPtr>();
 
@@ -152,12 +170,20 @@ public sealed class EdgeWindowMonitor : IDisposable, IHotkeyTarget
         if (Win32.GetTitleOf(hwnd).Length == 0) return false;
 
         Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-        try
+        var now = DateTime.UtcNow;
+        if (!_procNameCache.TryGetValue(pid, out var entry) || entry.Until <= now)
         {
-            using var p = Process.GetProcessById((int)pid);
-            return p.ProcessName.Equals(_targetProcess, StringComparison.OrdinalIgnoreCase);
+            string name;
+            try
+            {
+                using var p = Process.GetProcessById((int)pid);
+                name = p.ProcessName;
+            }
+            catch { name = ""; }
+            entry = (name, now + ProcNameTtl);
+            _procNameCache[pid] = entry;
         }
-        catch { return false; }
+        return entry.Name.Equals(_targetProcess, StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnLocationChanged(IntPtr hook, uint evt, IntPtr hwnd,

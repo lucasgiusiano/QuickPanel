@@ -74,8 +74,42 @@ public static class SettingsService
         catch { /* no romper la app por IO */ }
     }
 
+    private static System.Windows.Threading.DispatcherTimer? _saveTimer;
+
+    /// <summary>Guardado diferido (1 s tras la última llamada) para ráfagas de cambios,
+    /// como arrastrar un grip o hacer zoom. Llamar SOLO desde el hilo de UI.</summary>
+    public static void SaveSoon()
+    {
+        if (_saveTimer == null)
+        {
+            _saveTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(1000)
+            };
+            _saveTimer.Tick += (_, _) =>
+            {
+                _saveTimer.Stop();
+                Save();
+            };
+        }
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    /// <summary>Si hay un guardado diferido pendiente, lo ejecuta ya (para el cierre de la app).</summary>
+    public static void FlushPending()
+    {
+        if (_saveTimer?.IsEnabled == true)
+        {
+            _saveTimer.Stop();
+            Save();
+        }
+    }
+
     public static void Save()
     {
+        using var _ = PerfLog.Scope("SettingsService.Save", 5);
+        _saveTimer?.Stop(); // un Save explícito absorbe el diferido pendiente
         try
         {
             ReconcileJournal(DateTimeOffset.UtcNow);
@@ -160,6 +194,7 @@ public static class SettingsService
     /// <summary>Reemplaza la config actual en memoria por otra ya construida (ej. resultado de merge) y persiste.</summary>
     public static void Replace(QuickPanelSettings merged)
     {
+        _saveTimer?.Stop(); // absorbe el guardado diferido: evita un IsDirty/Changed falso tras un sync
         Current = merged;
         Directory.CreateDirectory(Dir);
         try { File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpts)); } catch { }

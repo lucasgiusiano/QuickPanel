@@ -13,9 +13,6 @@ public class AppEntry
     /// <summary>Color de acento del círculo en hex. Vacío = color por defecto.</summary>
     public string Color { get; set; } = "";
 
-    /// <summary>Últimas URLs visitadas en esta app. Más reciente primero, máx. 20.</summary>
-    public List<string> History { get; set; } = new();
-
     /// <summary>Atajo de teclado global para abrir esta app.</summary>
     public Hotkey Hotkey { get; set; } = new();
 

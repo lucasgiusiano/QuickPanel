@@ -30,6 +30,7 @@ public partial class App : Application
         if (!Services.WebView2Check.EnsureAvailable()) { Shutdown(); return; }
 
         SettingsService.Load();
+        HistoryStore.Load(); // migra el historial viejo de settings.json si hace falta
         Loc.Init(SettingsService.Current.Language);
         ThemeService.Apply(SettingsService.Current.SeedColor, SettingsService.Current.ThemeMode);
         // Sincroniza solo si difiere: no re-escribe la clave/tarea en cada arranque
@@ -145,6 +146,8 @@ public partial class App : Application
 
     private void ExitApp()
     {
+        SettingsService.FlushPending();
+        HistoryStore.Flush();
         _hotkeys?.Dispose();
         _monitor?.Dispose();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
@@ -160,6 +163,10 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Primero volcar el guardado diferido, así el sync al cerrar sube el último cambio.
+        SettingsService.FlushPending();
+        HistoryStore.Flush();
+
         // Si el intervalo es "al cerrar" y hay cambios pendientes, subir antes de salir.
         try
         {

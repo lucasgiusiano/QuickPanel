@@ -288,6 +288,7 @@ public partial class SettingsWindow : Window
         ChkAutoHide.IsChecked = s.AutoHide;
         ChkBadges.IsChecked = s.ShowBadges;
         ChkLite.IsChecked = s.LiteMode;
+        ChkLowMem.IsChecked = s.LowMemoryWhenHidden;
         (s.PanelAnimation switch
         {
             PanelAnimation.Fancy => AnimFancy,
@@ -630,6 +631,13 @@ public partial class SettingsWindow : Window
     private void Badges_Click(object sender, RoutedEventArgs e)
     {
         SettingsService.Current.ShowBadges = ChkBadges.IsChecked == true;
+        SettingsService.Save();
+    }
+
+    private void LowMem_Click(object sender, RoutedEventArgs e)
+    {
+        // Aplica al ocultar el próximo panel; los ya ocultos no se tocan.
+        SettingsService.Current.LowMemoryWhenHidden = ChkLowMem.IsChecked == true;
         SettingsService.Save();
     }
 

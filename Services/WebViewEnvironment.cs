@@ -14,8 +14,23 @@ namespace QuickPanel.Services;
 /// </summary>
 public static class WebViewEnvironment
 {
-    private static CoreWebView2Environment? _env;
+    private static volatile CoreWebView2Environment? _env;
     private static readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>
+    /// Descarta el environment compartido SOLO si sigue siendo <paramref name="failed"/>
+    /// (cuyo proceso de navegador murió), para que el próximo panel cree uno nuevo.
+    /// Es condicional porque varios paneles reciben BrowserProcessExited a la vez: un Reset
+    /// tardío no debe tirar un environment nuevo ya creado por un panel reabierto.
+    /// Es async a propósito: GetAsync retiene _gate mientras espera CreateAsync, cuya
+    /// continuación necesita el hilo de UI; un Wait() síncrono acá sería un deadlock.
+    /// </summary>
+    public static async Task ResetAsync(CoreWebView2Environment failed)
+    {
+        await _gate.WaitAsync();
+        try { if (ReferenceEquals(_env, failed)) _env = null; }
+        finally { _gate.Release(); }
+    }
 
     /// <summary>Carpeta de datos compartida para todos los perfiles.</summary>
     public static string SharedUserDataFolder =>
@@ -24,7 +39,8 @@ public static class WebViewEnvironment
     /// <summary>Obtiene (o crea una sola vez) el environment compartido.</summary>
     public static async Task<CoreWebView2Environment> GetAsync()
     {
-        if (_env != null) return _env;
+        var existing = _env; // una sola lectura: ResetAsync puede poner null en cualquier momento
+        if (existing != null) return existing;
         await _gate.WaitAsync();
         try
         {
@@ -33,7 +49,7 @@ public static class WebViewEnvironment
                 Directory.CreateDirectory(SharedUserDataFolder);
                 _env = await CoreWebView2Environment.CreateAsync(null, SharedUserDataFolder);
             }
-            return _env;
+            return _env!;
         }
         finally { _gate.Release(); }
     }

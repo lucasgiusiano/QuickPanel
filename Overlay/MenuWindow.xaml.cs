@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using QuickPanel.Core;
 using QuickPanel.Models;
 using QuickPanel.Services;
@@ -49,7 +50,45 @@ public partial class MenuWindow : Window
             });
         Loaded           += OnLoaded;
         SourceInitialized += (_, _) => MakeToolWindow();
+
+        // IconCache.Get ya no bloquea: un ícono sin cachear se descarga en segundo plano y
+        // avisa acá para reemplazar la inicial. Llega desde otro hilo.
+        IconCache.IconUpdated += OnIconUpdated;
+        Closed += (_, _) =>
+        {
+            _relayoutTimer?.Stop();
+            // Imprescindible: el evento es estático; sin esto el menú queda vivo para siempre.
+            IconCache.IconUpdated -= OnIconUpdated;
+        };
     }
+
+    private DispatcherTimer? _relayoutTimer;
+    private bool _relayoutPending;
+    private DateTime _entryEndsAt; // fin estimado de la animación de entrada (28 ms por ítem + 220 ms)
+
+    private void OnIconUpdated(string key) =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!IsLoaded || !IsVisible || _relayoutPending) return;
+            if (!SettingsService.Current.Apps.Any(a => IconCache.KeyFor(a) == key)) return;
+
+            // Coalescer ráfagas de íconos en un único Relayout (solo hilo de UI).
+            _relayoutPending = true;
+            if (_relayoutTimer == null)
+            {
+                _relayoutTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+                _relayoutTimer.Tick += (_, _) =>
+                {
+                    // Reintentar (sin Stop) mientras corre la animación de entrada o hay un
+                    // ícono presionado/arrastrándose: reconstruir ahí rompe animación o clic.
+                    if (DateTime.UtcNow < _entryEndsAt || _drag.IsBusy) return;
+                    _relayoutTimer.Stop();
+                    _relayoutPending = false;
+                    if (IsLoaded && IsVisible) Relayout();
+                };
+            }
+            _relayoutTimer.Start();
+        });
 
     private void MakeToolWindow()
     {
@@ -78,6 +117,7 @@ public partial class MenuWindow : Window
         // escritorio) en coords locales del canvas.
         var (edgeTopLocal, edgeBottomLocal) = ReferenceVerticalLocal();
         BuildLayout(edgeTopLocal, edgeBottomLocal);
+        _entryEndsAt = DateTime.UtcNow + TimeSpan.FromMilliseconds(28 * (Root.Children.Count + 2) + 220);
         Activate();
     }
 
@@ -344,6 +384,7 @@ public partial class MenuWindow : Window
     /// abrir/cerrar carpeta y el reordenamiento por arrastre.</summary>
     public void Relayout()
     {
+        using var _ = PerfLog.Scope("MenuWindow.Relayout");
         if (!IsLoaded) return;
 
         // FLIP: capturar la posición actual de cada elemento (por su Key) ANTES de
@@ -437,7 +478,8 @@ public partial class MenuWindow : Window
 
     private Grid MakeAppCircle(AppEntry app, double originRelY, double size)
     {
-        // Ícono desde caché: la primera vez descarga y guarda; luego es instantáneo.
+        // Ícono desde caché (memoria/disco), sin red: si falta, null (se muestra la inicial)
+        // y la descarga corre en segundo plano; IconUpdated dispara un Relayout al terminar.
         BitmapImage? img = IconCache.Get(IconCache.KeyFor(app));
 
         Brush bg = (Brush)FindResource("Md3SurfaceContainer");

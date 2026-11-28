@@ -141,6 +141,10 @@ public class QuickPanelSettings
     /// tope de paneles vivos, apaga autofill). Para equipos con poca memoria.</summary>
     public bool LiteMode { get; set; } = false;
 
+    /// <summary>Reposo ligero: al ocultar un panel baja su nivel de memoria de WebView2 (Low),
+    /// sin suspenderlo, así sigue recibiendo notificaciones. Propio del equipo: no se sincroniza.</summary>
+    public bool LowMemoryWhenHidden { get; set; } = true;
+
     /// <summary>Animación de apertura de los paneles (Rendimiento). La animación también
     /// le da tiempo a la app para cargar: arranca en paralelo con la carga real.</summary>
     public PanelAnimation PanelAnimation { get; set; } = PanelAnimation.Quick;

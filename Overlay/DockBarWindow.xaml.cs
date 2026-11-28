@@ -108,13 +108,14 @@ public partial class DockBarWindow : Window
         _proximityTimer.Tick += (_, _) => UpdateProximity();
         _proximityTimer.Start();
 
-        // Cuando un panel captura el favicon real de su página, el ícono que el dock ya
-        // dibujó (el aproximado remoto) queda viejo: redibujar. Llega desde otro hilo.
+        // IconCache.Get no bloquea: un ícono sin cachear se descarga en segundo plano y,
+        // al terminar, hay que redibujar el dock para reemplazar la inicial. Llega desde otro hilo.
         IconCache.IconUpdated += OnIconUpdated;
 
         Closed += (_, _) =>
         {
             _proximityTimer.Stop();
+            _rebuildTimer?.Stop();
             // Imprescindible: el evento es estático y hay un dock por ventana de navegador,
             // que además se recrean en RebuildOverlays. Sin esto quedan vivos para siempre.
             IconCache.IconUpdated -= OnIconUpdated;
@@ -126,8 +127,36 @@ public partial class DockBarWindow : Window
         {
             if (!IsLoaded) return;
             if (SettingsService.Current.Apps.Any(a => IconCache.KeyFor(a) == key))
-                RebuildApps();
+                RequestRebuild();
         });
+
+    // Coalescencia de reconstrucciones: al arrancar pueden llegar muchos IconUpdated
+    // seguidos (uno por app); se junta todo en un único RebuildApps.
+    private DispatcherTimer? _rebuildTimer;
+    private bool _rebuildPending;
+
+    /// <summary>Pide un RebuildApps diferido (150 ms) y coalescido: varias llamadas seguidas
+    /// producen una sola reconstrucción. Seguro de llamar SOLO desde el hilo de UI.</summary>
+    public void RequestRebuild()
+    {
+        if (_rebuildPending) return;
+        _rebuildPending = true;
+
+        if (_rebuildTimer == null)
+        {
+            _rebuildTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _rebuildTimer.Tick += (_, _) =>
+            {
+                // Con un ícono presionado/arrastrándose no reconstruir: se reintenta en el
+                // próximo tick (sin Stop ni bajar el pendiente).
+                if (_drag.IsBusy) return;
+                _rebuildTimer.Stop();
+                _rebuildPending = false;
+                if (IsLoaded) RebuildApps();
+            };
+        }
+        _rebuildTimer.Start();
+    }
 
     // ── Anclaje de la barra (en DIPs de pantalla), para anclar paneles a su izquierda ──
 
@@ -593,6 +622,7 @@ public partial class DockBarWindow : Window
 
     public void RebuildApps()
     {
+        using var _ = PerfLog.Scope("DockBarWindow.RebuildApps");
         AppsList.Children.Clear();
         var s = SettingsService.Current;
 
