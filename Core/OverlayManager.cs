@@ -245,7 +245,7 @@ public sealed class OverlayManager : IDisposable
         // Un solo panel visible a la vez: ocultar los demás (sin destruirlos,
         // así conservan su caché/sesión de WebView2).
         foreach (var kv in _appWindows)
-            if (kv.Key != app.Id && kv.Value.IsVisible)
+            if (kv.Key != app.Id && kv.Value.IsVisible && !kv.Value.IsPreloading)
                 kv.Value.HideFromHotkey();
 
         _appWindows.TryGetValue(app.Id, out var existing);
@@ -254,6 +254,7 @@ public sealed class OverlayManager : IDisposable
             // Recalcular el lado por si el botón se movió desde la última apertura.
             existing.UpdateSide(CurrentSideFor(app.Id));
             TouchLru(app.Id);
+            existing.MarkRequested(); // evita que el timer de 90 s cierre la precarga antes de mostrarla
         }
 
         // Sin animación, o ya visible (nada que desplegar): comportamiento clásico.
@@ -275,6 +276,24 @@ public sealed class OverlayManager : IDisposable
         }
 
         _ = RevealAsync(app, existing, originRelY, anim, iconRectDip, t0);
+    }
+
+    /// <summary>Precarga el panel de una app (al detenerse el mouse sobre su ícono) para que el
+    /// clic lo muestre al instante.</summary>
+    public void PreloadApp(AppEntry app)
+    {
+        var s = SettingsService.Current;
+        if (_disposed || !s.PreloadPanels || s.LiteMode) return;
+        if (!Anchor.IsAlive || Anchor.IsMinimized || Anchor.IsFullscreen) return;
+        if (_appWindows.ContainsKey(app.Id)) return;                 // ya existe (visible, oculto o precargando)
+        if (_appWindows.Values.Any(w => w.IsPreloading)) return;      // una precarga a la vez
+        if (_appWindows.Count >= 5) return;                           // tope de memoria
+        try
+        {
+            var win = CreatePanel(app, 0.5, cloaked: true);
+            win.BeginPreload();
+        }
+        catch { /* la precarga es solo una optimización */ }
     }
 
     /// <summary>Crea el panel de una app y lo registra (sin mostrarlo).</summary>
@@ -498,7 +517,7 @@ public sealed class OverlayManager : IDisposable
 
     /// <summary>True si hay algún panel de app visible (la barra dock se mantiene
     /// desplegada mientras esto sea true).</summary>
-    public bool IsAnyPanelOpen => _appWindows.Values.Any(w => w.IsVisible);
+    public bool IsAnyPanelOpen => _appWindows.Values.Any(w => w.IsVisible && !w.IsPreloading);
 
     private void NotifyUnread()
     {
@@ -612,7 +631,7 @@ public sealed class OverlayManager : IDisposable
     public void HideActivePanel()
     {
         var w = _appWindows.Values.FirstOrDefault(x => x.IsActive)
-             ?? _appWindows.Values.FirstOrDefault(x => x.IsVisible);
+             ?? _appWindows.Values.FirstOrDefault(x => x.IsVisible && !x.IsPreloading);
         w?.HideFromHotkey();
     }
 
@@ -630,7 +649,7 @@ public sealed class OverlayManager : IDisposable
         if (apps.Count == 0) return;
 
         // Punto de partida: la app visible actual, o la primera.
-        var currentId = _appWindows.Values.FirstOrDefault(x => x.IsVisible)?.AppId;
+        var currentId = _appWindows.Values.FirstOrDefault(x => x.IsVisible && !x.IsPreloading)?.AppId;
         int idx = currentId != null ? apps.FindIndex(a => a.Id == currentId) : -1;
         int next = ((idx + dir) % apps.Count + apps.Count) % apps.Count;
         OpenApp(apps[next], 0.5);

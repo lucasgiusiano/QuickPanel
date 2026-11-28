@@ -31,6 +31,16 @@ public partial class AppHostWindow : Window
     private bool _cloaked;
     private readonly TaskCompletionSource<bool> _firstContent = new();
     private System.Windows.Threading.DispatcherTimer? _previewTimer;
+    private bool _preloading;
+    private bool _everShown;
+    private System.Windows.Threading.DispatcherTimer? _preloadTimer;
+    private System.Windows.Threading.DispatcherTimer? _preloadHideTimer;
+
+    /// <summary>El panel está en precarga (encubierto, sin que el usuario lo haya abierto).</summary>
+    public bool IsPreloading => _preloading;
+
+    /// <summary>Se completa cuando termina la primera navegación (true) o el panel se cierra/falla (false).</summary>
+    public Task<bool> FirstContent => _firstContent.Task;
 
     /// <summary>El panel se cerró (destruido).</summary>
     public bool IsClosed { get; private set; }
@@ -79,6 +89,8 @@ public partial class AppHostWindow : Window
         {
             IsClosed = true;
             _previewTimer?.Stop();
+            _preloadTimer?.Stop();
+            _preloadHideTimer?.Stop();
             _firstCaptureTimer?.Stop();
             _retryTimer?.Stop();
             _netTimer?.Stop();
@@ -167,6 +179,71 @@ public partial class AppHostWindow : Window
         Win32.SetCloak(new WindowInteropHelper(this).Handle, cloaked);
     }
 
+    /// <summary>
+    /// Precarga: muestra el panel encubierto y sin activarlo, en su rect final (la SPA carga
+    /// con el viewport correcto). Al terminar la primera navegación se oculta solo
+    /// (FinishPreload). Si nadie lo abre en 90 s, se cierra para liberar memoria.
+    /// </summary>
+    public void BeginPreload()
+    {
+        _preloading = true;
+        ShowActivated = false;
+        SetCloaked(true); // si el HWND aún no existe, SetCloak lo ignora y OnSourceInitialized encubre por startCloaked
+        Show();
+        AnchorToEdge();
+        // Sin Activate(), sin Topmost, sin ForceWebViewRepaint: no debe robar el foco.
+        _preloadTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(90) };
+        _preloadTimer.Tick -= OnPreloadTimeout;
+        _preloadTimer.Tick += OnPreloadTimeout;
+        _preloadTimer.Start();
+    }
+
+    private void OnPreloadTimeout(object? s, EventArgs e)
+    {
+        _preloadTimer?.Stop();
+        if (!_everShown && !IsClosed) ForceClose();
+    }
+
+    /// <summary>
+    /// Terminó la primera navegación de la precarga. No se oculta de inmediato: las SPA
+    /// (WhatsApp, Gmail) siguen cargando después de NavigationCompleted y, ocultas, quedan
+    /// frenadas. Se espera 3 s con el panel encubierto y recién entonces se oculta
+    /// (el timer de 90 s sigue corriendo). Mientras tanto _preloading sigue true.
+    /// </summary>
+    private void FinishPreload()
+    {
+        if (!_preloading) return;
+        _preloadHideTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _preloadHideTimer.Tick -= OnPreloadHideTick;
+        _preloadHideTimer.Tick += OnPreloadHideTick;
+        _preloadHideTimer.Stop();
+        _preloadHideTimer.Start();
+    }
+
+    private void OnPreloadHideTick(object? s, EventArgs e)
+    {
+        _preloadHideTimer?.Stop(); // un solo disparo
+        if (!_preloading || IsClosed) return;
+        _preloading = false;
+        HidePanel("preload");
+    }
+
+    /// <summary>El usuario pidió abrir este panel: una precarga ya no debe cerrarse por falta de uso. No toca _preloading (eso lo hace quien lo muestra).</summary>
+    public void MarkRequested()
+    {
+        _everShown = true;
+        _preloadTimer?.Stop();
+    }
+
+    /// <summary>El usuario abrió el panel: deja de ser precarga y FinishPreload ya no lo oculta.</summary>
+    private void TakeOverFromPreload()
+    {
+        _preloadHideTimer?.Stop(); // un clic durante la espera de 3 s toma el control: no ocultar después
+        _preloading = false;
+        _everShown = true;
+        ShowActivated = true;
+    }
+
     /// <summary>Marca de PerfLog.Now() del inicio de la apertura en curso (0 = sin medir). Solo diagnóstico.</summary>
     public long OpenStartTs { get; set; }
 
@@ -179,6 +256,7 @@ public partial class AppHostWindow : Window
     /// </summary>
     public void ShowCloaked()
     {
+        TakeOverFromPreload();
         _hidden = false;
         _suspendTimer?.Stop();
         ResumeIfSuspended();
@@ -193,6 +271,7 @@ public partial class AppHostWindow : Window
     /// cerró (la animación se descarta).</summary>
     public bool Reveal()
     {
+        TakeOverFromPreload(); // antes del chequeo: un clic marca _everShown aunque falle
         if (IsClosed || _hidden) return false;
         if (DebugLog.Enabled) PerfLog.Since($"open {_app.Name} reveal", OpenStartTs);
         SetCloaked(false);
@@ -641,6 +720,7 @@ public partial class AppHostWindow : Window
 
                 // Se completa aunque falle, para no trabar la animación de apertura.
                 bool first = _firstContent.TrySetResult(true);
+                if (first && _preloading) FinishPreload();
                 if (OpenStartTs != 0)
                 {
                     if (DebugLog.Enabled) PerfLog.Since($"open {_app.Name} first-navigation-completed", OpenStartTs);
@@ -667,6 +747,9 @@ public partial class AppHostWindow : Window
             // antes de que WebView2 terminara de inicializar. No es un error real —
             // asumimos que el panel simplemente no llegó a abrirse, sin avisar nada.
             _firstContent.TrySetResult(false);
+            // Precarga fallida: cierre silencioso, sin MessageBox. Si el usuario ya pidió el panel
+            // (MarkRequested => _everShown), que vea el error normal en vez de perder el clic.
+            if (_preloading && !_everShown) { ForceClose(); return; }
             if ((uint)ex.HResult == 0x80004004) { ForceClose(); return; }
             if (IsClosed) return; // ya cerrado: no mostrar "WebView2 falló" por un panel que no existe
 
@@ -731,6 +814,7 @@ public partial class AppHostWindow : Window
 
     public void ShowAndFocus()
     {
+        TakeOverFromPreload();
         _hidden = false;
         _suspendTimer?.Stop();
         ResumeIfSuspended();
@@ -798,7 +882,9 @@ public partial class AppHostWindow : Window
             _suspendTimer.Start();
         }
 
-        _ = CheckCursorAfterHideAsync();
+        // El ocultado automático de una precarga no tiene que ver con el mouse del usuario:
+        // mover el cursor acá podría mostrar el panel mientras escribe en otra app.
+        if (reason != "preload") _ = CheckCursorAfterHideAsync();
     }
 
     /// <summary>Mitigación del cursor que desaparece tras ocultar el panel: si 60 ms después

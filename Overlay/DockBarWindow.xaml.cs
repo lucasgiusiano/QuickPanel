@@ -116,6 +116,7 @@ public partial class DockBarWindow : Window
         {
             _proximityTimer.Stop();
             _rebuildTimer?.Stop();
+            CancelPreloadHover();
             // Imprescindible: el evento es estático y hay un dock por ventana de navegador,
             // que además se recrean en RebuildOverlays. Sin esto quedan vivos para siempre.
             IconCache.IconUpdated -= OnIconUpdated;
@@ -623,6 +624,7 @@ public partial class DockBarWindow : Window
     public void RebuildApps()
     {
         using var _ = PerfLog.Scope("DockBarWindow.RebuildApps");
+        CancelPreloadHover(); // los íconos se reemplazan
         AppsList.Children.Clear();
         var s = SettingsService.Current;
 
@@ -725,6 +727,30 @@ public partial class DockBarWindow : Window
         return Wrap(border);
     }
 
+    // Precarga al detenerse sobre un ícono: un solo timer para toda la ventana; pasar rápido por varios íconos lo reinicia y no precarga nada.
+    private DispatcherTimer? _preloadHoverTimer;
+    private AppEntry? _preloadHoverApp;
+    private void StartPreloadHover(AppEntry app)
+    {
+        _preloadHoverApp = app;
+        if (_preloadHoverTimer == null)
+        {
+            _preloadHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _preloadHoverTimer.Tick += (_, _) =>
+            {
+                _preloadHoverTimer!.Stop();
+                var a = _preloadHoverApp;
+                _preloadHoverApp = null;
+                // Con un ícono presionado o arrastrándose no se precarga (reordenar no es abrir).
+                if (a == null || _drag.IsBusy) return;
+                _manager.PreloadApp(a);
+            };
+        }
+        _preloadHoverTimer.Stop();
+        _preloadHoverTimer.Start();
+    }
+    private void CancelPreloadHover() { _preloadHoverTimer?.Stop(); _preloadHoverApp = null; }
+
     private FrameworkElement MakeAppButton(AppEntry app, double size, int? animateIndex = null)
     {
         BitmapImage? img = IconCache.Get(IconCache.KeyFor(app));
@@ -762,6 +788,8 @@ public partial class DockBarWindow : Window
         border.ToolTip = app.Name;
         // Clic = abrir; arrastrar = reordenar / meter o sacar de una carpeta.
         _drag.Attach(border, "app:" + app.Id, () => _manager.OpenApp(app, 0.5, IconRectDip(border)));
+        border.MouseEnter += (_, _) => { if (!_drag.IsBusy) StartPreloadHover(app); };
+        border.MouseLeave += (_, _) => CancelPreloadHover();
         border.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;

@@ -57,6 +57,7 @@ public partial class MenuWindow : Window
         Closed += (_, _) =>
         {
             _relayoutTimer?.Stop();
+            CancelPreloadHover();
             // Imprescindible: el evento es estático; sin esto el menú queda vivo para siempre.
             IconCache.IconUpdated -= OnIconUpdated;
         };
@@ -386,6 +387,7 @@ public partial class MenuWindow : Window
     {
         using var _ = PerfLog.Scope("MenuWindow.Relayout");
         if (!IsLoaded) return;
+        CancelPreloadHover(); // los íconos se regeneran
 
         // FLIP: capturar la posición actual de cada elemento (por su Key) ANTES de
         // limpiar, para luego deslizarlos desde ahí a su lugar nuevo.
@@ -476,6 +478,30 @@ public partial class MenuWindow : Window
         return grid;
     }
 
+    // Precarga al detenerse sobre un ícono: un solo timer para toda la ventana; pasar rápido por varios íconos lo reinicia y no precarga nada.
+    private DispatcherTimer? _preloadHoverTimer;
+    private AppEntry? _preloadHoverApp;
+    private void StartPreloadHover(AppEntry app)
+    {
+        _preloadHoverApp = app;
+        if (_preloadHoverTimer == null)
+        {
+            _preloadHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _preloadHoverTimer.Tick += (_, _) =>
+            {
+                _preloadHoverTimer!.Stop();
+                var a = _preloadHoverApp;
+                _preloadHoverApp = null;
+                // Con un ícono presionado o arrastrándose no se precarga (reordenar no es abrir).
+                if (a == null || _drag.IsBusy) return;
+                _manager.PreloadApp(a);
+            };
+        }
+        _preloadHoverTimer.Stop();
+        _preloadHoverTimer.Start();
+    }
+    private void CancelPreloadHover() { _preloadHoverTimer?.Stop(); _preloadHoverApp = null; }
+
     private Grid MakeAppCircle(AppEntry app, double originRelY, double size)
     {
         // Ícono desde caché (memoria/disco), sin red: si falta, null (se muestra la inicial)
@@ -499,6 +525,8 @@ public partial class MenuWindow : Window
 
         // Clic = abrir; arrastrar = reordenar / meter o sacar de una carpeta.
         _drag.Attach(grid, "app:" + app.Id, () => _manager.OpenApp(app, originRelY));
+        grid.MouseEnter += (_, _) => { if (!_drag.IsBusy) StartPreloadHover(app); };
+        grid.MouseLeave += (_, _) => CancelPreloadHover();
 
         grid.MouseRightButtonUp += (_, e) =>
         {
