@@ -27,7 +27,8 @@ BundleArtifacts/
 *.log
 
 # Claude Code local config (hardcodes machine-specific absolute paths)
-.claude/
+.claude/*
+!.claude/agents/
 
 # graphify knowledge graph (generated/regenerable, embeds machine-specific paths)
 graphify-out/
