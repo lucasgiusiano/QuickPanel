@@ -281,10 +281,16 @@ internal sealed class PanelRevealWindow : Window
             { BeginTime = TimeSpan.FromMilliseconds(70) });
     }
 
-    /// <summary>Se desvanece sobre el panel real (ya descubierto y usable debajo) y se oculta.</summary>
+    /// <summary>
+    /// Se desvanece suavemente (220 ms Quick, 300 ms Fancy) sobre el panel real, que ya pintó
+    /// su primer contenido debajo, y se oculta. Parte de la opacidad actual (1 tras Prepare).
+    /// </summary>
     public void FadeOut()
     {
-        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(_fancy ? 110 : 80));
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(_fancy ? 300 : 220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
         fade.Completed += (_, _) => { if (Opacity <= 0.01) Hide(); };
         BeginAnimation(OpacityProperty, fade);
     }

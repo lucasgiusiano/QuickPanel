@@ -392,6 +392,20 @@ public sealed class OverlayManager : IDisposable
 
             await done;
             if (ticket != _revealTicket) return;
+            // Mantener la preview encima hasta que el panel real pinte su primer contenido (tope 1,5 s),
+            // revisando cada 50 ms: si mientras tanto el panel se oculta o se cierra, la preview se va
+            // de inmediato (no hay nada debajo que tapar).
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (!win.FirstContent.IsCompleted && sw.ElapsedMilliseconds < 1500)
+            {
+                await Task.WhenAny(win.FirstContent, Task.Delay(50));
+                if (ticket != _revealTicket) return;
+                if (win.IsClosed || !win.IsShownToUser) { proxy.HideNow(); return; }
+            }
+            // Un frame más para el compositor: así no se ve el blanco del WebView recién descubierto.
+            await Task.Delay(60);
+            if (ticket != _revealTicket) return;
+            if (win.IsClosed || !win.IsShownToUser) { proxy.HideNow(); return; }
             proxy.FadeOut();
         }
         catch
