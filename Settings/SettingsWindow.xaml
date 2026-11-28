@@ -327,6 +327,12 @@
                                    FontSize="11" TextWrapping="Wrap" Margin="0,0,68,20"
                                    Foreground="{DynamicResource Md3OnSurfaceVariant}"/>
 
+                        <CheckBox x:Name="ChkPreload" Content="{loc:Loc Settings_PreloadPanels}"
+                                  Style="{StaticResource Md3Switch}" Click="Preload_Click"/>
+                        <TextBlock Text="{loc:Loc Settings_PreloadPanelsDesc}"
+                                   FontSize="11" TextWrapping="Wrap" Margin="0,0,68,20"
+                                   Foreground="{DynamicResource Md3OnSurfaceVariant}"/>
+
                         <!-- Animación de apertura de los paneles. -->
                         <TextBlock Text="{loc:Loc Settings_Animations}" Style="{StaticResource SettingLabel}"/>
                         <TextBlock Text="{loc:Loc Settings_AnimationsDesc}"

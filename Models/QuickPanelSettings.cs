@@ -145,6 +145,9 @@ public class QuickPanelSettings
     /// sin suspenderlo, así sigue recibiendo notificaciones. Propio del equipo: no se sincroniza.</summary>
     public bool LowMemoryWhenHidden { get; set; } = true;
 
+    /// <summary>Precarga: al detenerse sobre el ícono de una app, su panel se crea encubierto en segundo plano para que aparezca al instante al hacer clic. Usa más memoria. Propio del equipo: no se sincroniza.</summary>
+    public bool PreloadPanels { get; set; } = true;
+
     /// <summary>Animación de apertura de los paneles (Rendimiento). La animación también
     /// le da tiempo a la app para cargar: arranca en paralelo con la carga real.</summary>
     public PanelAnimation PanelAnimation { get; set; } = PanelAnimation.Quick;

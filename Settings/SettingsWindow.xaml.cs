@@ -289,6 +289,7 @@ public partial class SettingsWindow : Window
         ChkBadges.IsChecked = s.ShowBadges;
         ChkLite.IsChecked = s.LiteMode;
         ChkLowMem.IsChecked = s.LowMemoryWhenHidden;
+        ChkPreload.IsChecked = s.PreloadPanels;
         (s.PanelAnimation switch
         {
             PanelAnimation.Fancy => AnimFancy,
@@ -638,6 +639,13 @@ public partial class SettingsWindow : Window
     {
         // Aplica al ocultar el próximo panel; los ya ocultos no se tocan.
         SettingsService.Current.LowMemoryWhenHidden = ChkLowMem.IsChecked == true;
+        SettingsService.Save();
+    }
+
+    private void Preload_Click(object sender, RoutedEventArgs e)
+    {
+        // Aplica a las próximas precargas; los paneles ya creados no se tocan.
+        SettingsService.Current.PreloadPanels = ChkPreload.IsChecked == true;
         SettingsService.Save();
     }
 

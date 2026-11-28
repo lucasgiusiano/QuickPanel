@@ -45,6 +45,18 @@ public partial class App : Application
         _monitor = new EdgeWindowMonitor();
         _hotkeys = new HotkeyService(_monitor);
 
+        // Precalentamiento: con la precarga activa (y sin Modo Lite) se crea el entorno
+        // compartido de WebView2 en cuanto la app queda ociosa, así los procesos de
+        // navegador y GPU ya están levantados en el primer clic.
+        if (SettingsService.Current.PreloadPanels && !SettingsService.Current.LiteMode)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                try { await WebViewEnvironment.GetAsync(); }
+                catch { /* solo optimización: el primer panel lo reintenta */ }
+            }));
+        }
+
         // Cloud Sync: refresca desde la nube al arrancar y activa el modo automático elegido.
         // Con "Solo manual" no se sincroniza nada solo, tampoco al arrancar: únicamente
         // con los botones de Configuración.
