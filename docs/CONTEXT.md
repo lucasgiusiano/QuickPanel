@@ -65,7 +65,7 @@ Noncommercial. Desarrollador único: Lucas.
 - **Guardado:** las rutas calientes (resize, zoom, navegación) usan `SettingsService.SaveSoon()`, nunca `Save()` por evento. El historial vive en `HistoryStore`, no en `settings.json`.
 - **Campos propios del equipo:** todo ajuste que dependa del hardware, la red o la cuenta va en `SyncMerger.PreserveDeviceLocal` (hoy: proveedor/cuenta/intervalo de sync, Lite, reposo ligero, precarga, descargas, proxy, tamaño del dock, modo de anclaje, monitores y posiciones por monitor).
 - **Textos:** todo texto visible por `Loc.T`, con la clave en los 9 idiomas de `Translations.cs`.
-- **Argumentos del navegador:** solo en `WebViewEnvironment.BuildArguments()`. Cambiarlos exige reiniciar la app.
+- **Argumentos del navegador:** solo en `WebViewEnvironment.BuildArguments()`. Cambiarlos exige reiniciar la app (excepción: si el navegador muere con falla, el entorno se recrea con los argumentos actuales; ver QP-051).
 - **Un perfil de WebView2 por app** dentro de un entorno compartido. Cada ancla (ventana del navegador o monitor) tiene sus propios paneles: con varias ventanas, la misma app existe varias veces (ver decisión pendiente en DECISIONS.md).
 - **Servidores locales:** solo `127.0.0.1`, validando el encabezado `Host`.
 - **Sin paquetes NuGet nuevos.** Sin cambios de versión fuera de una publicación.

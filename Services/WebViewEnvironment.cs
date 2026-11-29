@@ -197,6 +197,15 @@ public static class WebViewEnvironment
                 var args = BuildArguments();
                 var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = args };
                 _env = await CoreWebView2Environment.CreateAsync(null, SharedUserDataFolder, options);
+                // Si el navegador muere sin paneles abiertos nadie llama a ResetAsync (lo hace
+                // AppHostWindow.OnProcessFailed): descartar el entorno acá. Solo ante falla; una salida
+                // normal (sin controles) no lo invalida y resetear tiraría el precalentado.
+                var created = _env;
+                created.BrowserProcessExited += (_, e) =>
+                {
+                    if (e.BrowserProcessExitKind == CoreWebView2BrowserProcessExitKind.Failed)
+                        _ = ResetAsync(created);
+                };
                 EffectiveArguments = args;
                 if (DebugLog.Enabled) DebugLog.Write($"WebView2 args: '{args}'");
             }

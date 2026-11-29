@@ -293,6 +293,7 @@ public partial class SettingsWindow : Window
         ChkLowMem.IsChecked = s.LowMemoryWhenHidden;
         ChkSendDownloads.IsChecked = s.SendDownloadsToBrowser;
         ChkPreload.IsChecked = s.PreloadPanels;
+        UpdatePreloadEnabled();
         (s.PanelAnimation switch
         {
             PanelAnimation.Fancy => AnimFancy,
@@ -775,7 +776,12 @@ public partial class SettingsWindow : Window
         SettingsService.Save();
         // Algunos efectos (autofill, environment) aplican a paneles nuevos; otros
         // (suspensión, memoria, límite) aplican en caliente al ocultar/abrir.
+        UpdatePreloadEnabled();
     }
+
+    /// <summary>Con modo Lite la precarga no tiene efecto (OverlayManager.PreloadApp y
+    /// App.OnStartup la excluyen): se deshabilita el control sin tocar el valor guardado.</summary>
+    private void UpdatePreloadEnabled() => ChkPreload.IsEnabled = ChkLite.IsChecked != true;
 
     private static readonly (HotkeyAction action, string label)[] ActionList =
     {

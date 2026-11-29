@@ -33,6 +33,7 @@ public static class SettingsService
 
     public static void Load()
     {
+        CleanupStaleTemps();
         try
         {
             if (File.Exists(FilePath))
@@ -68,7 +69,7 @@ public static class SettingsService
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(LastSyncPath,
+            WriteFileAtomic(LastSyncPath,
                 LastSyncSuccessUtc.Value.ToString("o", CultureInfo.InvariantCulture));
         }
         catch { /* no romper la app por IO */ }
@@ -114,7 +115,7 @@ public static class SettingsService
         {
             ReconcileJournal(DateTimeOffset.UtcNow);
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpts));
+            WriteFileAtomic(FilePath, JsonSerializer.Serialize(Current, JsonOpts));
             IsDirty = true;
             Changed?.Invoke();
         }
@@ -197,7 +198,53 @@ public static class SettingsService
         _saveTimer?.Stop(); // absorbe el guardado diferido: evita un IsDirty/Changed falso tras un sync
         Current = merged;
         Directory.CreateDirectory(Dir);
-        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpts)); } catch { }
+        try { WriteFileAtomic(FilePath, JsonSerializer.Serialize(Current, JsonOpts)); } catch { }
+    }
+
+    /// <summary>Escribe a un temporal único y lo mueve encima del destino: un corte del proceso
+    /// a mitad de la escritura no deja el archivo truncado. Lanza si falla (cada llamador ya lo atrapa).</summary>
+    private static void WriteFileAtomic(string path, string text)
+    {
+        // Serializa Save (hilo de UI) y Replace (pool) para que dos Move sobre el mismo destino no choquen.
+        lock (_writeLock)
+        {
+            var tmp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, text);
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(tmp); } catch { }
+                throw;
+            }
+        }
+    }
+
+    private static readonly object _writeLock = new();
+
+    /// <summary>Borra temporales de WriteFileAtomic que quedaron si el proceso murió entre la escritura
+    /// y el Move. El minuto de margen evita borrar el de una instancia vieja que todavía escribe durante un reinicio.</summary>
+    private static void CleanupStaleTemps()
+    {
+        try
+        {
+            if (!Directory.Exists(Dir)) return;
+            var prefixes = new[] { Path.GetFileName(FilePath) + ".", Path.GetFileName(LastSyncPath) + "." };
+            var limite = DateTime.UtcNow.AddMinutes(-1);
+            foreach (var f in Directory.EnumerateFiles(Dir, "*.tmp"))
+            {
+                var name = Path.GetFileName(f);
+                if (!prefixes.Any(p => name.StartsWith(p, StringComparison.Ordinal))) continue;
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(f) < limite) File.Delete(f);
+                }
+                catch { }
+            }
+        }
+        catch { }
     }
 
     /// <summary>

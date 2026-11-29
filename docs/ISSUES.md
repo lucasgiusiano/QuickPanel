@@ -69,7 +69,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-008 | Aceptado | Baja | [icons] | EditAppDialog no se actualiza cuando llega el ícono |
 | QP-009 | Aceptado | Baja | [icons] | Un ícono que falló no se reintenta durante 5 minutos |
 | QP-010 | Aceptado | Baja | [icons] | Íconos que llegan con el mouse apretado esperan a soltar |
-| QP-011 | Aceptado | Baja | [preview] | Captura de preview algo borrosa con escalado > 100 % |
+| QP-011 | Resuelto (sin probar) | Baja | [preview] | Captura de preview algo borrosa con escalado > 100 % |
 | QP-012 | Abierto | Baja | [webview] | Volver la red no reintenta fallas de primera carga no listadas |
 | QP-013 | Aceptado | Baja | [cursor] | ReleaseCapture no alcanza capturas de otro hilo/proceso |
 | QP-014 | Resuelto (sin probar) | Baja | [history] | history.json corrupto descarta el historial sin migrar |
@@ -83,13 +83,13 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 |---|---|---|---|---|
 | QP-018 | Por verificar | Alta | [webview] [preview] | Iteración 2 sin prueba en ejecución |
 | QP-019 | Por verificar | Media | [webview] | Un clic sobre un panel precargado (encubierto) podría ir al panel y robar el foco |
-| QP-020 | Abierto | Baja | [webview] | Entorno de WebView2 precalentado sin paneles: si muere su navegador no se descarta |
+| QP-020 | Resuelto (sin probar) | Baja | [webview] | Entorno de WebView2 precalentado sin paneles: si muere su navegador no se descarta |
 | QP-021 | Abierto | Baja | [i18n] | Traducciones de `Settings_PreloadPanels*` y `Settings_MenuStyleDesc` sin revisar |
 | QP-022 | Resuelto (sin probar) | Baja | [preview] | Minimizar sin pasar por `HidePanel` (Win+D) deja la preview hasta 1,5 s |
 | QP-023 | Aceptado | Baja | [webview] | Una precarga no abierta muestra su badge de no leídos |
 | QP-024 | Aceptado | Baja | [webview] | Precarga interrumpida antes de mostrarse y con carga colgada queda viva y bloquea otras |
-| QP-025 | Aceptado | Baja | [settings] | "Precargar paneles" habilitado con Lite; el precalentamiento se decide solo al arrancar |
-| QP-026 | Aceptado | Baja | [preview] | Re-clic en el mismo ícono durante la espera corta la preview sin fundido |
+| QP-025 | Resuelto (sin probar) | Baja | [settings] | "Precargar paneles" habilitado con Lite; el precalentamiento se decide solo al arrancar |
+| QP-026 | Resuelto (sin probar) | Baja | [preview] | Re-clic en el mismo ícono durante la espera corta la preview sin fundido |
 | QP-027 | Aceptado | Baja | [preview] | Preview desalineada si el panel se mueve durante la espera |
 | QP-028 | Aceptado | Baja | [preview] | Sondeo de 50 ms deja `Task.Delay` sin cancelar |
 
@@ -115,15 +115,22 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-044 | Aceptado | Baja | [proxy] | Un host DNS con etiqueta "0x…" se rechaza |
 | QP-045 | Aceptado | Baja | [proxy] | Si el reinicio vuelve sin salir, "Reiniciar ahora" queda deshabilitado |
 
-**Iteración 4** (spec `001-sync-cierre-y-menores`, sin commit)
+**Iteración 4** (spec `001-sync-cierre-y-menores`, commit `c2a0792`)
 
 | ID | Estado | Sev. | Área | Título |
 |---|---|---|---|---|
 | QP-046 | Por verificar | Baja | [sync] | Google sin token guardado abre el navegador al sincronizar y retiene el gate (el cierre espera 10 s) |
-| QP-047 | Abierto | Baja | [settings] | `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca |
+| QP-047 | Resuelto (sin probar) | Baja | [settings] | `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca |
 | QP-048 | Abierto | Baja | [sync] | Un `Save` entre la serialización y `ClearDirty` deja el cambio sin subir hasta el próximo arranque |
 | QP-049 | Resuelto (sin probar) | Media | [tooling] | El hook `restrict-to-docs.ps1` bloquea al implementador y rutas válidas de `docs/` |
 | QP-050 | Abierto | Baja | [sync] | `StartAutoSync` del sync de arranque puede rearmar timers después del cierre |
+
+**Iteración 5** (spec `002-lote-preview-y-robustez`)
+
+| ID | Estado | Sev. | Área | Título |
+|---|---|---|---|---|
+| QP-051 | Aceptado | Baja | [webview] [proxy] | Tras una caída del navegador, el entorno nuevo aplica el proxy pendiente sin reiniciar |
+| QP-052 | Por verificar | Baja | [webview] | `OnProcessFailed` resetea el entorno quizás antes de liberar el UserDataFolder |
 
 ---
 
@@ -240,15 +247,6 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Solución propuesta:** si se confirma, agregar `WS_EX_TRANSPARENT | WS_EX_LAYERED` durante la precarga y sacarlos en `TakeOverFromPreload`. Cuidado: LAYERED sobre una ventana con WebView2 (AllowsTransparency=false) puede romper el render; probar antes. Alternativa: precargar fuera de pantalla y re-anclar en `TakeOverFromPreload`.
 - **Cómo verificar:** el clic llega al navegador durante la precarga.
 
-### QP-020 — Entorno de WebView2 precalentado sin paneles: si muere su navegador no se descarta
-- **Estado:** Abierto (ya pasaba tras cerrar todos los paneles) · **Severidad:** Baja · **Área:** [webview] · **Origen:** revisión tarea 2.1
-- **Dónde:** `Services/WebViewEnvironment.cs` → `GetAsync`; `App.xaml.cs` → `OnStartup` (precalentamiento); `AppWindow/AppHostWindow.xaml.cs` → `OnProcessFailed` (único que llama `ResetAsync`).
-- **Síntoma posible:** si el proceso de navegador del entorno muere sin ningún panel abierto, el primer panel recibe el entorno muerto y `EnsureCoreWebView2Async` falla.
-- **Causa:** `ResetAsync` solo lo dispara un panel vivo desde `OnProcessFailed`. El precalentamiento hace más probable el caso, porque el entorno vive desde el arranque sin paneles.
-- **Cómo reproducir:** con la app ociosa y sin paneles, matar el `msedgewebview2.exe` principal y abrir un panel.
-- **Solución propuesta:** en `GetAsync`, al crear el entorno, suscribir `env.BrowserProcessExited` y llamar a `ResetAsync(env)` (asíncrono y condicional, ver decisión 7 de la iteración 1). Revisar que no choque con el uso de `BrowserProcessExited` que agregó la iteración 3 en el mismo archivo.
-- **Cómo verificar:** tras matar el proceso, el panel siguiente abre bien.
-
 ### QP-021 — Traducciones de `Settings_PreloadPanels*` y `Settings_MenuStyleDesc` sin revisar
 - **Estado:** Abierto · **Severidad:** Baja · **Área:** [i18n] · **Origen:** tareas 2.1 y 2.4
 - **Dónde:** `Services/Translations.cs`, claves `Settings_PreloadPanels`, `Settings_PreloadPanelsDesc` y `Settings_MenuStyleDesc`.
@@ -334,13 +332,6 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Solución propuesta:** en los syncs automáticos y al cerrar, no autorizar de forma interactiva: cargar el token del store y fallar si no hay (como OneDrive con `allowInteractive: false`).
 - **Cómo verificar:** sin token, salir es inmediato y no se abre el navegador.
 
-### QP-047 — `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca
-- **Estado:** Abierto (ya pasaba antes) · **Severidad:** Baja · **Área:** [settings] · **Origen:** revisión de la spec 001, T1
-- **Dónde:** `Services/SettingsService.cs` → `Replace`, `Save` (`File.WriteAllText` directo).
-- **Síntoma posible:** si el proceso termina justo durante la escritura (por ejemplo, al vencer los 10 s del sync al cerrar mientras `Replace` escribe), `settings.json` queda truncado y `Load` arranca con la configuración por defecto.
-- **Solución propuesta:** escribir a un temporal y `File.Move(tmp, FilePath, overwrite: true)`, como `HistoryStore.WriteSnapshot` e `IconCache.WriteToDisk`.
-- **Cómo verificar:** revisión de código; la ventana es de milisegundos.
-
 ### QP-048 — Un `Save` entre la serialización y `ClearDirty` deja el cambio sin subir hasta el próximo arranque
 - **Estado:** Abierto (ya pasaba antes) · **Severidad:** Baja · **Área:** [sync] · **Origen:** revisión de la spec 001, T1
 - **Dónde:** `Services/CloudSync/CloudSyncService.cs` → `UploadAsync` (`SerializeCurrent` → subida → `ClearDirty`).
@@ -354,12 +345,20 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Causa:** `StartAutoSync` corre en el pool y toca campos estáticos sin sincronizar, en paralelo con `StopAutoSync`, que corre en el hilo de UI.
 - **Solución propuesta:** un flag `_shuttingDown` en `CloudSyncService` que `StopAutoSync` del cierre ponga y que `StartAutoSync` respete.
 
+### QP-052 — `OnProcessFailed` resetea el entorno quizás antes de liberar el UserDataFolder
+- **Estado:** Por verificar (ya pasaba antes) · **Severidad:** Baja · **Área:** [webview] · **Origen:** revisión de la spec 002
+- **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `OnProcessFailed`; `Services/WebViewEnvironment.cs` → `GetAsync`.
+- **Síntoma posible:** si un panel se reabre justo después de una caída del navegador y los argumentos cambiaron (proxy pendiente), `CreateAsync` podría fallar con 0x8007139F porque el navegador viejo todavía no liberó el UserDataFolder.
+- **Cómo reproducir:** con un proxy pendiente de reinicio, matar el `msedgewebview2.exe` principal con un panel abierto y reabrir enseguida, con `QUICKPANEL_DEBUG=1`.
+- **Solución propuesta:** resetear solo desde `BrowserProcessExited` (que llega cuando el proceso ya salió) y que `OnProcessFailed` deje de llamar `ResetAsync` en el caso del navegador.
+
 ---
 
 ## Aceptados (conocidos, sin arreglo previsto)
 
 Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo nuevo.
 
+- **QP-051 [webview] [proxy] Tras una caída del navegador, el entorno nuevo aplica el proxy pendiente sin reiniciar.** `GetAsync` recrea el entorno con `BuildArguments()` actual, ya sea vía `OnProcessFailed` o, desde la spec 002, vía `BrowserProcessExited` sin paneles. El aviso de "requiere reinicio" de una Configuración abierta queda desactualizado (`SettingsWindow.UpdateProxyRestartNote` solo se recalcula al editar). Se acepta: aplicar el ajuste es lo que el usuario quería, y el UserDataFolder ya está liberado.
 - **QP-008 [icons] EditAppDialog no se actualiza cuando llega el ícono.** Si no estaba en
   caché, muestra el respaldo hasta reabrirlo. Caso raro: el dock casi siempre ya lo cacheó.
   Si hiciera falta: suscribirse a `IconCache.IconUpdated` como `AppHostWindow.OnIconUpdated`
@@ -369,9 +368,6 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **QP-010 [icons] Íconos que llegan con el mouse apretado esperan a soltar.**
   `RequestRebuild` se pospone mientras `IconDragReorder.IsBusy`; redibujar cortaría el clic
   o el arrastre.
-- **QP-011 [preview] Captura algo borrosa con escalado > 100 %.** Se decodifica a
-  `DecodePixelWidth` = ancho en DIPs para ahorrar memoria. Solo se ve durante la animación.
-  Si molesta: multiplicar por `VisualTreeHelper.GetDpi(this).DpiScaleX`.
 - **QP-013 [cursor] ReleaseCapture no alcanza capturas de otro hilo/proceso.** `GetCapture`
   solo ve el hilo que llama; una captura del proceso de WebView2 no se suelta. Límite de la API.
 - **QP-016 [settings] `LowMemoryWhenHidden` no afecta a paneles ya ocultos.** Se aplica al
@@ -380,8 +376,6 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
   multi-monitor el cursor puede pasar un instante al otro monitor, pero vuelve a su lugar.
 - **QP-023 [webview] Una precarga no abierta muestra su badge de no leídos.** El panel precargado se suscribe a `UnreadChanged` como cualquier otro (`OverlayManager.CreatePanel`), así que pasar el mouse por WhatsApp puede mostrar su contador sin haberlo abierto. Se acepta: el dato es real y, si no se abre, el badge se va con el cierre a los 90 s. Si molesta: ignorar `UnreadChanged` mientras `!_everShown` y publicar el conteo en `TakeOverFromPreload`.
 - **QP-024 [webview] Precarga interrumpida antes de mostrarse y con carga colgada.** `AppHostWindow.MarkRequested` (llamado en `OverlayManager.OpenApp`) para el timer de 90 s para no cerrar un panel recién pedido. Si esa apertura se interrumpe antes de `ShowCloaked` (otra app abierta en el mismo frame) y además la primera navegación nunca llega, el panel queda encubierto y bloquea otras precargas hasta que se abra esa app. Se acepta: dos condiciones improbables a la vez, y el arreglo propuesto (que el timer cierre si `_preloading`) reabre la carrera que `MarkRequested` resolvió.
-- **QP-025 [settings] "Precargar paneles" habilitado con Lite; precalentamiento solo al arrancar.** Con Lite encendido el switch sigue activo aunque no tiene efecto (`OverlayManager.PreloadApp` y `App.OnStartup` lo excluyen). El precalentamiento del entorno se decide en `App.OnStartup`; cambiar el switch o Lite recién lo afecta al reiniciar. La precarga por hover sí aplica en caliente.
-- **QP-026 [preview] Re-clic en el mismo ícono durante la espera corta la preview sin fundido.** `OverlayManager.OpenApp` hace `_proxy.HideNow()` en cada apertura; si el panel ya está a la vista, la preview desaparece de golpe. Cosmético. Si molesta: en ese camino, `FadeOut()` cuando el proxy es de la misma app.
 - **QP-027 [preview] Preview desalineada si el panel se mueve durante la espera.** La preview queda fija en el rect calculado al empezar `RevealAsync` hasta 1,5 s; si el navegador se mueve en ese lapso, tapa una zona corrida. Ya pasaba (antes ~100 ms).
 - **QP-028 [preview] Sondeo de 50 ms deja `Task.Delay` sin cancelar.** En `OverlayManager.RevealAsync` cada vuelta crea un `Task.Delay(50)` que vence solo aunque `FirstContent` complete antes (≤ ~30 por apertura). Sin impacto práctico.
 - **QP-037 [downloads] Al salir, un movimiento a Descargas de más de 3 s puede cortarse.** `LoopbackFileServer.Shutdown` espera como máximo 3 s los guardados pendientes (`onUnserved`, `SaveToDownloads` vía `Track`). Un movimiento entre volúmenes de un archivo grande puede no terminar; la fuente queda en `%TEMP%\QuickPanel\dl` y `CleanupStale` la borra al día siguiente. Se acepta: requiere salir justo durante ese movimiento, y esperar más bloquearía el cierre. Si molesta: subir el tope o avisar al usuario antes de salir.
@@ -398,6 +392,44 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 
 ## Resueltos
 
+### QP-011 — Captura algo borrosa con escalado > 100 %
+- **Estado:** Resuelto (sin probar; antes Aceptado) · **Área:** [preview]
+- **Contexto:** Se decodifica a `DecodePixelWidth` = ancho en DIPs para ahorrar memoria. Solo se ve durante la animación. Si molesta: multiplicar por `VisualTreeHelper.GetDpi(this).DpiScaleX`.
+- **Arreglo:** `AppHostWindow.CapturePreviewAsync` decodifica la captura en píxeles físicos (`DpiScaleX`).
+- **Resuelto en:** spec 002 (ver HISTORY)
+
+### QP-020 — Entorno de WebView2 precalentado sin paneles: si muere su navegador no se descarta
+- **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [webview] · **Origen:** revisión tarea 2.1
+- **Dónde:** `Services/WebViewEnvironment.cs` → `GetAsync`; `App.xaml.cs` → `OnStartup` (precalentamiento); `AppWindow/AppHostWindow.xaml.cs` → `OnProcessFailed` (único que llama `ResetAsync`).
+- **Síntoma posible:** si el proceso de navegador del entorno muere sin ningún panel abierto, el primer panel recibe el entorno muerto y `EnsureCoreWebView2Async` falla.
+- **Causa:** `ResetAsync` solo lo dispara un panel vivo desde `OnProcessFailed`. El precalentamiento hace más probable el caso, porque el entorno vive desde el arranque sin paneles.
+- **Cómo reproducir:** con la app ociosa y sin paneles, matar el `msedgewebview2.exe` principal y abrir un panel.
+- **Solución propuesta:** en `GetAsync`, al crear el entorno, suscribir `env.BrowserProcessExited` y llamar a `ResetAsync(env)` (asíncrono y condicional, ver decisión 7 de la iteración 1). Revisar que no choque con el uso de `BrowserProcessExited` que agregó la iteración 3 en el mismo archivo.
+- **Cómo verificar:** tras matar el proceso, el panel siguiente abre bien.
+- **Arreglo:** `WebViewEnvironment.GetAsync` suscribe `BrowserProcessExited` y llama `ResetAsync` si `BrowserProcessExitKind == Failed` (una salida normal no descarta el precalentado).
+- **Resuelto en:** spec 002 (ver HISTORY)
+
+### QP-025 — "Precargar paneles" habilitado con Lite; precalentamiento solo al arrancar
+- **Estado:** Resuelto (sin probar; antes Aceptado) · **Área:** [settings]
+- **Contexto:** Con Lite encendido el switch sigue activo aunque no tiene efecto (`OverlayManager.PreloadApp` y `App.OnStartup` lo excluyen). El precalentamiento del entorno se decide en `App.OnStartup`; cambiar el switch o Lite recién lo afecta al reiniciar. La precarga por hover sí aplica en caliente.
+- **Arreglo:** `SettingsWindow.UpdatePreloadEnabled` deshabilita "Precargar paneles" con Lite encendido (al cargar y en `Lite_Click`).
+- **Resuelto en:** spec 002 (ver HISTORY)
+
+### QP-026 — Re-clic en el mismo ícono durante la espera corta la preview sin fundido
+- **Estado:** Resuelto (sin probar; antes Aceptado) · **Área:** [preview]
+- **Contexto:** `OverlayManager.OpenApp` hace `_proxy.HideNow()` en cada apertura; si el panel ya está a la vista, la preview desaparece de golpe. Cosmético. Si molesta: en ese camino, `FadeOut()` cuando el proxy es de la misma app.
+- **Arreglo:** `OverlayManager.OpenApp` funde la preview (`FadeOut`) si es de la misma app y su panel ya está a la vista (`_proxyAppId`).
+- **Resuelto en:** spec 002 (ver HISTORY)
+
+### QP-047 — `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca
+- **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [settings] · **Origen:** revisión de la spec 001, T1
+- **Dónde:** `Services/SettingsService.cs` → `Replace`, `Save` (`File.WriteAllText` directo).
+- **Síntoma posible:** si el proceso termina justo durante la escritura (por ejemplo, al vencer los 10 s del sync al cerrar mientras `Replace` escribe), `settings.json` queda truncado y `Load` arranca con la configuración por defecto.
+- **Solución propuesta:** escribir a un temporal y `File.Move(tmp, FilePath, overwrite: true)`, como `HistoryStore.WriteSnapshot` e `IconCache.WriteToDisk`.
+- **Cómo verificar:** revisión de código; la ventana es de milisegundos.
+- **Arreglo:** `SettingsService.WriteFileAtomic` (temporal único + `File.Move` con overwrite, bajo lock) en `Save`, `Replace` y `MarkSyncSuccess`; `Load` borra temporales huérfanos de más de 1 min.
+- **Resuelto en:** spec 002 (ver HISTORY)
+
 ### QP-005 — En modo Realtime, el último cambio antes de cerrar no se sube
 - **Estado:** Resuelto (sin probar) · **Severidad:** Media · **Área:** [sync] · **Origen:** revisión tarea 1.2
 - **Dónde:** `App.xaml.cs` → `OnExit`: `FlushPending()` → `SyncOnCloseAsync()` → `StopAutoSync()`.
@@ -409,7 +441,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
   sincrónica con el mismo timeout de 10 s que usa `SyncOnCloseAsync`.
 - **Cómo verificar:** cambiar el tema, salir enseguida y comprobar en otra PC.
 - **Arreglo:** `CloudSyncService.SyncOnCloseAsync` cubre Realtime y retiene el gate durante la subida (`SyncCoreAsync`); `App.OnExit` corre el sync en el pool con tope de 10 s y llama `StopAutoSync` antes y después.
-- **Resuelto en:** sin commit (spec 001)
+- **Resuelto en:** `c2a0792` (spec 001)
 
 ### QP-007 — Ícono custom roto se relee en cada rebuild
 - **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [icons] · **Origen:** revisión tarea 1.1
@@ -418,7 +450,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** aplicar `_failedUntil` también a claves locales, o invalidar por
   fecha de modificación del archivo.
 - **Arreglo:** `IconCache.Get` aplica `_failedUntil` (5 min) también a rutas locales.
-- **Resuelto en:** sin commit (spec 001)
+- **Resuelto en:** `c2a0792` (spec 001)
 
 ### QP-014 — history.json corrupto descarta el historial sin migrar
 - **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [history] · **Origen:** revisión tarea 1.2
@@ -428,7 +460,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** renombrar el archivo corrupto a `history.json.bad` antes de la
   primera escritura, para poder recuperarlo a mano.
 - **Arreglo:** `HistoryStore.Load`: ante `JsonException` mueve a `history.json.bad` y corre `Migrate()`.
-- **Resuelto en:** sin commit (spec 001)
+- **Resuelto en:** `c2a0792` (spec 001)
 
 ### QP-015 — `OpenStartTs` viejo infla el tiempo de `first-navigation-completed`
 - **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [diag] · **Origen:** tarea 1.7
@@ -439,7 +471,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** poner `OpenStartTs = 0` en `Reveal`/`ShowAndFocus` cuando el panel
   ya completó su primera carga (`_firstContent.Task.IsCompleted`).
 - **Arreglo:** `AppHostWindow.Reveal` y `ShowAndFocus` ponen `OpenStartTs = 0` si la primera carga ya terminó.
-- **Resuelto en:** sin commit (spec 001)
+- **Resuelto en:** `c2a0792` (spec 001)
 
 ### QP-022 — Minimizar sin pasar por `HidePanel` (Win+D) deja la preview hasta 1,5 s
 - **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [preview] · **Origen:** revisión tarea 2.3
@@ -448,7 +480,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** agregar `win.WindowState == WindowState.Minimized` (o un chequeo de que el ancla no esté minimizada) a la condición de corte.
 - **Cómo verificar:** abrir un panel y apretar Win+D enseguida: la preview no queda flotando.
 - **Arreglo:** `OverlayManager.RevealAsync` corta la espera de la preview también si el panel o el ancla están minimizados (`Gone()`).
-- **Resuelto en:** sin commit (spec 001)
+- **Resuelto en:** `c2a0792` (spec 001)
 
 ### QP-049 — El hook `restrict-to-docs.ps1` bloquea al implementador y rutas válidas de `docs/`
 - **Estado:** Resuelto (sin probar) · **Severidad:** Media · **Área:** [tooling] · **Origen:** spec 001
@@ -458,4 +490,4 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** en el script, `[Console]::InputEncoding = [System.Text.Encoding]::UTF8` (y `OutputEncoding`); salir con 0 si `$data.agent_type` existe y no es `orquestador` (confirmar que Claude Code manda ese campo); subir el `timeout` a 30.
 - **Cómo verificar:** el implementador edita código; el orquestador escribe en `docs/specs/` con `Write`; el orquestador sigue bloqueado fuera de `docs/`.
 - **Arreglo:** Lucas corrigió `restrict-to-docs.ps1` (stdin en UTF-8 y paso libre si `agent_type` no es `orquestador`); el implementador y el orquestador escriben bien desde la T1 de la spec 001. El `timeout` del frontmatter sigue en 10 s: si PowerShell tarda más, el hook no bloquea (subirlo a 30 es opcional).
-- **Resuelto en:** sin commit (fuera del código de la app)
+- **Resuelto en:** `c2a0792` (hook de `.claude/`)

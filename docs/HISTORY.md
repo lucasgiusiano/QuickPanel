@@ -18,9 +18,20 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ---
 
+## 2026-11-29 — Preview nítida, switch de precarga y robustez
+- **Spec:** docs/specs/002-lote-preview-y-robustez/
+- **Commits:** ver `git log` (commit siguiente a `c2a0792`)
+- **Qué cambió:**
+  - La preview de apertura se decodifica en píxeles físicos: nítida con escalado (QP-011).
+  - "Precargar paneles" se deshabilita con Lite (QP-025); re-clic en un panel visible funde la preview (QP-026).
+  - `settings.json` y `lastsync.txt` se escriben con temporal + `File.Move` bajo lock; `Load` limpia temporales huérfanos (QP-047).
+  - El entorno de WebView2 se descarta si su navegador muere con falla aunque no haya paneles (QP-020).
+- **Piezas nuevas:** `SettingsService.WriteFileAtomic` / `CleanupStaleTemps`, `SettingsWindow.UpdatePreloadEnabled`, `OverlayManager._proxyAppId`.
+- **Pendiente:** prueba manual (checklist en `tasks.md`); QP-052.
+
 ## 2026-11-29 — Sync al cerrar en Realtime y correcciones menores
 - **Spec:** docs/specs/001-sync-cierre-y-menores/
-- **Commits:** sin commit
+- **Commits:** `c2a0792`
 - **Qué cambió:**
   - Realtime sube lo pendiente al salir: `SyncOnCloseAsync` cubre Realtime, espera un sync en curso y retiene el gate durante la subida (`SyncCoreAsync`); `OnExit` lo corre en el pool con tope de 10 s (QP-005).
   - La preview de apertura se corta si el panel o el navegador se minimizan (QP-022).

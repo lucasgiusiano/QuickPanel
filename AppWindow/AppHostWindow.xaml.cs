@@ -471,8 +471,10 @@ public partial class AppHostWindow : Window
             if (bytes.Length == 0) return;
 
             // Leído en el hilo de UI: el Task.Run no debe tocar objetos WPF de la ventana.
-            // DIPs (no píxeles físicos): la vista previa solo se estira dentro de la animación.
-            int decodeW = (int)Math.Round(ActualWidth > 0 ? ActualWidth : Width);
+            // Píxeles físicos (DIPs x escala del monitor) para que la vista previa se vea nítida
+            // con escalado de pantalla; cuesta más memoria por captura.
+            int decodeW = (int)Math.Round((ActualWidth > 0 ? ActualWidth : Width)
+                                          * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX);
 
             var img = await Task.Run(() =>
             {

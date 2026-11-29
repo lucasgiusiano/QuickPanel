@@ -231,7 +231,12 @@ public sealed class OverlayManager : IDisposable
 
         // Una apertura nueva interrumpe la animación en curso (si la hay).
         _revealTicket++;
-        _proxy?.HideNow();
+        // Un re-clic sobre el panel que ya está a la vista funde la preview en vez de cortarla.
+        if (_proxy != null && _proxy.IsVisible && _proxyAppId == app.Id
+            && _appWindows.TryGetValue(app.Id, out var shown) && shown.IsShownToUser)
+            _proxy.FadeOut();
+        else
+            _proxy?.HideNow();
         var anim = SettingsService.Current.PanelAnimation;
 
         if (_dockMode && _dock!.IsHorizontal)
@@ -337,6 +342,9 @@ public sealed class OverlayManager : IDisposable
     /// <summary>Ventana doble de esta ventana/monitor, creada una vez y reutilizada.</summary>
     private PanelRevealWindow? _proxy;
 
+    /// <summary>De qué app es la preview que está en pantalla.</summary>
+    private string? _proxyAppId;
+
     /// <summary>Se incrementa en cada apertura: una animación vieja que "despierta" con un
     /// ticket distinto sabe que fue interrumpida y no toca nada.</summary>
     private int _revealTicket;
@@ -376,6 +384,7 @@ public sealed class OverlayManager : IDisposable
             PanelPreviewCache.TryGet(app.Id, out var preview);
             proxy.Prepare(app, preview, target, RevealOrigin(app.Id, iconRectDip),
                           fancy: anim == PanelAnimation.Fancy);
+            _proxyAppId = app.Id;
             var (firstFrame, uncover, done) = proxy.Play();
 
             await firstFrame;                       // el doble ya se ve y está animando
