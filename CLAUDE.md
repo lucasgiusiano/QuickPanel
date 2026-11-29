@@ -31,3 +31,9 @@ first.
 # graphify
 - **graphify** (`.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
   When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+
+## Bugs, riesgos y pendientes — MANDATORY
+
+- `docs/ISSUES.md` es el registro único de problemas conocidos y trabajo pendiente. Antes de trabajar en un área, leé su índice y las entradas abiertas con la etiqueta de esa área.
+- Todo bug, riesgo o pendiente que encuentres y no resuelvas en el momento se registra ahí (siguiente ID libre `QP-NNN` + fila en el índice), con el formato que describe el propio archivo. No lo dejes solo en comentarios del código o en el chat.
+- Al resolver una entrada, marcala `Resuelto en: <hash>` y movela a la sección *Resueltos*.

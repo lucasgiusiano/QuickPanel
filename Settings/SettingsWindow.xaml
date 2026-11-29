@@ -184,6 +184,45 @@
                             </Border>
                         </StackPanel>
 
+                        <!-- Descargas de los paneles al navegador (solo modo navegador). -->
+                        <CheckBox x:Name="ChkSendDownloads" Content="{loc:Loc Settings_SendDownloads}"
+                                  Style="{StaticResource Md3Switch}" Click="SendDownloads_Click"/>
+                        <TextBlock x:Name="TxtSendDownloadsDesc" Text="{loc:Loc Settings_SendDownloadsDesc}"
+                                   FontSize="11" TextWrapping="Wrap" Margin="0,0,68,20"
+                                   Foreground="{DynamicResource Md3OnSurfaceVariant}"/>
+
+                        <!-- Proxy de los paneles: sistema o manual. Se aplica al reiniciar. -->
+                        <TextBlock Text="{loc:Loc Settings_Proxy}" Style="{StaticResource SettingLabel}"/>
+                        <TextBlock Text="{loc:Loc Settings_ProxyDesc}"
+                                   FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Foreground="{DynamicResource Md3OnSurfaceVariant}"/>
+                        <Border Style="{StaticResource Md3SegmentTrack}" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="ProxySystem" Content="{loc:Loc Common_System}" GroupName="proxy"
+                                             Style="{StaticResource Md3Segment}" Click="Proxy_Click"/>
+                                <RadioButton x:Name="ProxyManual" Content="{loc:Loc Proxy_Manual}" GroupName="proxy"
+                                             Style="{StaticResource Md3Segment}" Click="Proxy_Click"/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel x:Name="ProxyManualOptions" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBox x:Name="TxtProxyServer" Style="{StaticResource Md3TextBox}"
+                                     Tag="{loc:Loc Proxy_ServerPlaceholder}" Margin="0,0,0,8"
+                                     TextChanged="ProxyText_Changed"/>
+                            <TextBox x:Name="TxtProxyBypass" Style="{StaticResource Md3TextBox}"
+                                     Tag="{loc:Loc Proxy_BypassPlaceholder}" Margin="0,0,0,4"
+                                     TextChanged="ProxyText_Changed"/>
+                            <TextBlock x:Name="TxtProxyError" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Md3Error}" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <StackPanel x:Name="ProxyRestartPanel" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock Text="{loc:Loc Proxy_RestartNote}"
+                                       FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource Md3OnSurfaceVariant}"/>
+                            <Button x:Name="BtnProxyRestart" Style="{StaticResource Md3FilledButton}" HorizontalAlignment="Left"
+                                    Content="{loc:Loc Proxy_RestartNow}" Click="ProxyRestart_Click"/>
+                        </StackPanel>
+                        <Border Height="12"/>
+
                         <TextBlock Text="{loc:Loc Settings_MenuStyle}" Style="{StaticResource SettingLabel}"/>
                         <TextBlock Text="{loc:Loc Settings_MenuStyleDesc}"
                                    FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"

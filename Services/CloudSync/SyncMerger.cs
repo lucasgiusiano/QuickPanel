@@ -74,6 +74,10 @@ public static class SyncMerger
         dst.LiteMode        = local.LiteMode;
         dst.LowMemoryWhenHidden = local.LowMemoryWhenHidden;
         dst.PreloadPanels   = local.PreloadPanels;
+        dst.SendDownloadsToBrowser = local.SendDownloadsToBrowser;
+        dst.ProxyMode       = local.ProxyMode;
+        dst.ProxyServer     = local.ProxyServer;
+        dst.ProxyBypass     = local.ProxyBypass;
         dst.DockScale       = local.DockScale;
         dst.AnchorMode      = local.AnchorMode;
         dst.DesktopMonitors = local.DesktopMonitors;

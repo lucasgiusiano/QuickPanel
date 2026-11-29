@@ -662,6 +662,11 @@ public partial class AppHostWindow : Window
                 OpenInBrowser(ev.Uri);
             };
 
+            // Descargas del panel: se bajan a una carpeta temporal y se rebotan al navegador
+            // anfitrión (no hace nada en modo escritorio ni con el ajuste apagado).
+            Web.CoreWebView2.DownloadStarting += (_, ev) =>
+                Services.Downloads.DownloadBridge.OnDownloadStarting(ev, _app, _edgeHwnd);
+
             // Navegación de nivel superior a OTRO dominio → al navegador.
             // La navegación interna de la propia app se mantiene en el panel.
             Web.CoreWebView2.NavigationStarting += (_, ev) =>

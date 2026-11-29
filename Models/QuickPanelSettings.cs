@@ -52,6 +52,15 @@ public enum PanelAnimation
     Off
 }
 
+/// <summary>Origen del proxy que usan los paneles.</summary>
+public enum ProxyMode
+{
+    /// <summary>Usa la configuración de proxy del sistema (comportamiento por defecto de WebView2).</summary>
+    System = 0,
+    /// <summary>Usa el servidor indicado en <c>ProxyServer</c>.</summary>
+    Manual = 1
+}
+
 /// <summary>Posición relativa (0..1) del botón flotante dentro de su área de referencia.</summary>
 public class RelPoint
 {
@@ -147,6 +156,18 @@ public class QuickPanelSettings
 
     /// <summary>Precarga: al detenerse sobre el ícono de una app, su panel se crea encubierto en segundo plano para que aparezca al instante al hacer clic. Usa más memoria. Propio del equipo: no se sincroniza.</summary>
     public bool PreloadPanels { get; set; } = true;
+
+    /// <summary>Las descargas de los paneles se envían al navegador anfitrión (que las baja como descarga normal); si no puede, se guardan en Descargas. Propio del equipo: no se sincroniza.</summary>
+    public bool SendDownloadsToBrowser { get; set; } = true;
+
+    /// <summary>Proxy de los paneles: del sistema o manual. Se aplica al reiniciar. Propio del equipo: no se sincroniza.</summary>
+    public ProxyMode ProxyMode { get; set; } = ProxyMode.System;
+
+    /// <summary>Servidor del proxy manual (<c>[esquema://]host:puerto</c>), tal como lo escribió el usuario. Propio del equipo: no se sincroniza.</summary>
+    public string ProxyServer { get; set; } = "";
+
+    /// <summary>Excepciones del proxy manual separadas por ';'. Propio del equipo: no se sincroniza.</summary>
+    public string ProxyBypass { get; set; } = "";
 
     /// <summary>Animación de apertura de los paneles (Rendimiento). La animación también
     /// le da tiempo a la app para cargar: arranca en paralelo con la carga real.</summary>

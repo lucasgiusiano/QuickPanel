@@ -17,6 +17,8 @@ public partial class SettingsWindow : Window
     private bool _loadingLang;
     private bool _suppressAutoClose;
     private bool _loadingSync;
+    private bool _loadingProxy;
+    private bool _restartClicked; // ya se pidió reiniciar: no reactivar el botón
 
     private static readonly string[] SeedPalette =
     {
@@ -289,6 +291,7 @@ public partial class SettingsWindow : Window
         ChkBadges.IsChecked = s.ShowBadges;
         ChkLite.IsChecked = s.LiteMode;
         ChkLowMem.IsChecked = s.LowMemoryWhenHidden;
+        ChkSendDownloads.IsChecked = s.SendDownloadsToBrowser;
         ChkPreload.IsChecked = s.PreloadPanels;
         (s.PanelAnimation switch
         {
@@ -307,6 +310,7 @@ public partial class SettingsWindow : Window
             DesktopMonitors.All       => MonAll,
             _                         => MonPrimary
         }).IsChecked = true;
+        LoadProxyState();
         UpdateAnchorOptions();
         UpdateDockOptions();
         PopulateStartAppCombo();
@@ -529,6 +533,10 @@ public partial class SettingsWindow : Window
         bool desktop = s.AnchorMode == AnchorMode.Desktop;
         DesktopOptions.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
 
+        // Enviar descargas al navegador solo aplica en modo navegador.
+        ChkSendDownloads.IsEnabled = !desktop;
+        TxtSendDownloadsDesc.Opacity = desktop ? 0.38 : 1.0;
+
         bool multi = MonitorAnchor.MonitorCount > 1;
         MonSecondary.IsEnabled = multi;
         MonAll.IsEnabled = multi;
@@ -542,6 +550,111 @@ public partial class SettingsWindow : Window
             DockEdge.Top    => EdgeTop,
             _               => EdgeRight
         }).IsChecked = true;
+    }
+
+    // ── Proxy ────────────────────────────────────────────────────────
+
+    /// <summary>Puebla los controles del proxy desde los ajustes (sin disparar guardados).</summary>
+    private void LoadProxyState()
+    {
+        var s = SettingsService.Current;
+        _loadingProxy = true;
+        (s.ProxyMode == ProxyMode.Manual ? ProxyManual : ProxySystem).IsChecked = true;
+        TxtProxyServer.Text = s.ProxyServer;
+        TxtProxyBypass.Text = s.ProxyBypass;
+        _loadingProxy = false;
+        ProxyManualOptions.Visibility = s.ProxyMode == ProxyMode.Manual ? Visibility.Visible : Visibility.Collapsed;
+        ValidateProxyFields(save: false);
+        UpdateProxyRestartNote();
+    }
+
+    private void Proxy_Click(object sender, RoutedEventArgs e)
+    {
+        var mode = ProxyManual.IsChecked == true ? ProxyMode.Manual : ProxyMode.System;
+        var s = SettingsService.Current;
+        if (s.ProxyMode != mode)
+        {
+            s.ProxyMode = mode;
+            SettingsService.Save();
+        }
+        ProxyManualOptions.Visibility = mode == ProxyMode.Manual ? Visibility.Visible : Visibility.Collapsed;
+        ValidateProxyFields(save: false);
+        UpdateProxyRestartNote();
+    }
+
+    private void ProxyText_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingProxy) return;
+        ValidateProxyFields(save: true);
+        UpdateProxyRestartNote();
+    }
+
+    /// <summary>
+    /// Valida servidor y excepciones. Si algo es inválido muestra el error y no guarda;
+    /// si ambos son válidos oculta el error y (si <paramref name="save"/>) guarda lo escrito.
+    /// Servidor vacío es válido (Manual sin servidor = sin proxy).
+    /// </summary>
+    private void ValidateProxyFields(bool save)
+    {
+        // En modo Sistema los campos manuales no se usan: no se validan ni bloquean el reinicio.
+        if (ProxyManual.IsChecked != true)
+        {
+            TxtProxyError.Visibility = Visibility.Collapsed;
+            BtnProxyRestart.IsEnabled = !_restartClicked;
+            return;
+        }
+
+        var server = TxtProxyServer.Text.Trim();
+        var bypass = TxtProxyBypass.Text.Trim();
+
+        string? errorKey = null;
+        if (server.Length > 0 && !WebViewEnvironment.TryNormalizeProxyServer(server, out _))
+            errorKey = "Proxy_InvalidServer";
+        else if (!WebViewEnvironment.TryNormalizeProxyBypass(bypass, out _))
+            errorKey = "Proxy_InvalidBypass";
+
+        if (errorKey != null)
+        {
+            TxtProxyError.Text = Loc.T(errorKey);
+            TxtProxyError.Visibility = Visibility.Visible;
+            BtnProxyRestart.IsEnabled = false; // no reiniciar con valores inválidos
+            return;
+        }
+
+        TxtProxyError.Visibility = Visibility.Collapsed;
+        BtnProxyRestart.IsEnabled = !_restartClicked;
+        if (!save) return;
+        var s = SettingsService.Current;
+        if (s.ProxyServer == server && s.ProxyBypass == bypass) return;
+        s.ProxyServer = server;
+        s.ProxyBypass = bypass;
+        SettingsService.SaveSoon(); // se llama en cada tecla: guardado diferido, no bloquea la UI
+    }
+
+    /// <summary>Muestra el aviso de reinicio solo si el environment ya se creó con otros argumentos.
+    /// Si aún no se creó, el cambio se aplica al crearlo.</summary>
+    private void UpdateProxyRestartNote()
+    {
+        var effective = WebViewEnvironment.EffectiveArguments;
+        ProxyRestartPanel.Visibility =
+            effective != null && WebViewEnvironment.BuildArguments() != effective
+                ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void ProxyRestart_Click(object sender, RoutedEventArgs e)
+    {
+        // Evita el doble clic mientras dura el reinicio.
+        _restartClicked = true;
+        BtnProxyRestart.IsEnabled = false;
+        try
+        {
+            SettingsService.FlushPending(); // asegurar que el último texto quedó en disco
+            await App.RestartAppAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[QuickPanel] Reinicio falló: {ex}");
+        }
     }
 
     private void Anchor_Click(object sender, RoutedEventArgs e)
@@ -639,6 +752,13 @@ public partial class SettingsWindow : Window
     {
         // Aplica al ocultar el próximo panel; los ya ocultos no se tocan.
         SettingsService.Current.LowMemoryWhenHidden = ChkLowMem.IsChecked == true;
+        SettingsService.Save();
+    }
+
+    private void SendDownloads_Click(object sender, RoutedEventArgs e)
+    {
+        // Aplica a las próximas descargas.
+        SettingsService.Current.SendDownloadsToBrowser = ChkSendDownloads.IsChecked == true;
         SettingsService.Save();
     }
 
