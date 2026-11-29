@@ -29,6 +29,10 @@ BundleArtifacts/
 # Claude Code local config (hardcodes machine-specific absolute paths)
 .claude/*
 !.claude/agents/
+# Hooks: solo se versiona el de los agentes (los demás pueden tener rutas de esta PC)
+!.claude/hooks/
+.claude/hooks/*
+!.claude/hooks/restrict-to-docs.ps1
 
 # graphify knowledge graph (generated/regenerable, embeds machine-specific paths)
 graphify-out/
