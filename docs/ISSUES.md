@@ -125,7 +125,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-049 | Resuelto (sin probar) | Media | [tooling] | El hook `restrict-to-docs.ps1` bloquea al implementador y rutas válidas de `docs/` |
 | QP-050 | Abierto | Baja | [sync] | `StartAutoSync` del sync de arranque puede rearmar timers después del cierre |
 
-**Iteración 5** (spec `002-lote-preview-y-robustez`)
+**Iteración 5** (spec `002-lote-preview-y-robustez`, commit `5e697b0`)
 
 | ID | Estado | Sev. | Área | Título |
 |---|---|---|---|---|
@@ -396,7 +396,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Estado:** Resuelto (sin probar; antes Aceptado) · **Área:** [preview]
 - **Contexto:** Se decodifica a `DecodePixelWidth` = ancho en DIPs para ahorrar memoria. Solo se ve durante la animación. Si molesta: multiplicar por `VisualTreeHelper.GetDpi(this).DpiScaleX`.
 - **Arreglo:** `AppHostWindow.CapturePreviewAsync` decodifica la captura en píxeles físicos (`DpiScaleX`).
-- **Resuelto en:** spec 002 (ver HISTORY)
+- **Resuelto en:** `5e697b0` (spec 002)
 
 ### QP-020 — Entorno de WebView2 precalentado sin paneles: si muere su navegador no se descarta
 - **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [webview] · **Origen:** revisión tarea 2.1
@@ -407,19 +407,19 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** en `GetAsync`, al crear el entorno, suscribir `env.BrowserProcessExited` y llamar a `ResetAsync(env)` (asíncrono y condicional, ver decisión 7 de la iteración 1). Revisar que no choque con el uso de `BrowserProcessExited` que agregó la iteración 3 en el mismo archivo.
 - **Cómo verificar:** tras matar el proceso, el panel siguiente abre bien.
 - **Arreglo:** `WebViewEnvironment.GetAsync` suscribe `BrowserProcessExited` y llama `ResetAsync` si `BrowserProcessExitKind == Failed` (una salida normal no descarta el precalentado).
-- **Resuelto en:** spec 002 (ver HISTORY)
+- **Resuelto en:** `5e697b0` (spec 002)
 
 ### QP-025 — "Precargar paneles" habilitado con Lite; precalentamiento solo al arrancar
 - **Estado:** Resuelto (sin probar; antes Aceptado) · **Área:** [settings]
 - **Contexto:** Con Lite encendido el switch sigue activo aunque no tiene efecto (`OverlayManager.PreloadApp` y `App.OnStartup` lo excluyen). El precalentamiento del entorno se decide en `App.OnStartup`; cambiar el switch o Lite recién lo afecta al reiniciar. La precarga por hover sí aplica en caliente.
 - **Arreglo:** `SettingsWindow.UpdatePreloadEnabled` deshabilita "Precargar paneles" con Lite encendido (al cargar y en `Lite_Click`).
-- **Resuelto en:** spec 002 (ver HISTORY)
+- **Resuelto en:** `5e697b0` (spec 002)
 
 ### QP-026 — Re-clic en el mismo ícono durante la espera corta la preview sin fundido
 - **Estado:** Resuelto (sin probar; antes Aceptado) · **Área:** [preview]
 - **Contexto:** `OverlayManager.OpenApp` hace `_proxy.HideNow()` en cada apertura; si el panel ya está a la vista, la preview desaparece de golpe. Cosmético. Si molesta: en ese camino, `FadeOut()` cuando el proxy es de la misma app.
 - **Arreglo:** `OverlayManager.OpenApp` funde la preview (`FadeOut`) si es de la misma app y su panel ya está a la vista (`_proxyAppId`).
-- **Resuelto en:** spec 002 (ver HISTORY)
+- **Resuelto en:** `5e697b0` (spec 002)
 
 ### QP-047 — `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca
 - **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [settings] · **Origen:** revisión de la spec 001, T1
@@ -428,7 +428,7 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 - **Solución propuesta:** escribir a un temporal y `File.Move(tmp, FilePath, overwrite: true)`, como `HistoryStore.WriteSnapshot` e `IconCache.WriteToDisk`.
 - **Cómo verificar:** revisión de código; la ventana es de milisegundos.
 - **Arreglo:** `SettingsService.WriteFileAtomic` (temporal único + `File.Move` con overwrite, bajo lock) en `Save`, `Replace` y `MarkSyncSuccess`; `Load` borra temporales huérfanos de más de 1 min.
-- **Resuelto en:** spec 002 (ver HISTORY)
+- **Resuelto en:** `5e697b0` (spec 002)
 
 ### QP-005 — En modo Realtime, el último cambio antes de cerrar no se sube
 - **Estado:** Resuelto (sin probar) · **Severidad:** Media · **Área:** [sync] · **Origen:** revisión tarea 1.2

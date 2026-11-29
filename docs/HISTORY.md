@@ -20,7 +20,7 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ## 2026-11-29 — Preview nítida, switch de precarga y robustez
 - **Spec:** docs/specs/002-lote-preview-y-robustez/
-- **Commits:** ver `git log` (commit siguiente a `c2a0792`)
+- **Commits:** `5e697b0`
 - **Qué cambió:**
   - La preview de apertura se decodifica en píxeles físicos: nítida con escalado (QP-011).
   - "Precargar paneles" se deshabilita con Lite (QP-025); re-clic en un panel visible funde la preview (QP-026).
