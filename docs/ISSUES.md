@@ -40,7 +40,7 @@ HistoryStore · `[sync]` CloudSync · `[webview]` AppHostWindow / WebViewEnviron
 `[i18n]` Translations · `[diag]` DebugLog / PerfLog · `[edge]` EdgeWindowMonitor ·
 `[toast]` ToastService / ToastWindow · `[downloads]` Services/Downloads (DownloadBridge,
 LoopbackFileServer, BrowserLauncher) · `[proxy]` proxy y reinicio (WebViewEnvironment,
-App.RestartAppAsync).
+App.RestartAppAsync) · `[tooling]` agentes, hooks y configuración de `.claude/`.
 Si hace falta una etiqueta nueva, agregala a esta lista.
 
 ### Diagnóstico disponible
@@ -63,17 +63,17 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-002 | Abierto | Media | [cursor] | Causa raíz del cursor que desaparece al ocultar un panel |
 | QP-003 | Por verificar | Media | [cursor] | El teclado podría no volver al WebView2 al reabrir un panel minimizado |
 | QP-004 | Abierto | Baja | [i18n] | Traducciones de `Settings_LowMemoryHidden*` sin revisar |
-| QP-005 | Abierto | Media | [sync] | En modo Realtime, el último cambio antes de cerrar no se sube |
+| QP-005 | Resuelto (sin probar) | Media | [sync] | En modo Realtime, el último cambio antes de cerrar no se sube |
 | QP-006 | Abierto | Baja | [icons] | Íconos custom en rutas de red se leen en el hilo de UI |
-| QP-007 | Abierto | Baja | [icons] | Ícono custom roto se relee en cada rebuild |
+| QP-007 | Resuelto (sin probar) | Baja | [icons] | Ícono custom roto se relee en cada rebuild |
 | QP-008 | Aceptado | Baja | [icons] | EditAppDialog no se actualiza cuando llega el ícono |
 | QP-009 | Aceptado | Baja | [icons] | Un ícono que falló no se reintenta durante 5 minutos |
 | QP-010 | Aceptado | Baja | [icons] | Íconos que llegan con el mouse apretado esperan a soltar |
 | QP-011 | Aceptado | Baja | [preview] | Captura de preview algo borrosa con escalado > 100 % |
 | QP-012 | Abierto | Baja | [webview] | Volver la red no reintenta fallas de primera carga no listadas |
 | QP-013 | Aceptado | Baja | [cursor] | ReleaseCapture no alcanza capturas de otro hilo/proceso |
-| QP-014 | Abierto | Baja | [history] | history.json corrupto descarta el historial sin migrar |
-| QP-015 | Abierto | Baja | [diag] | `OpenStartTs` viejo infla el tiempo de `first-navigation-completed` |
+| QP-014 | Resuelto (sin probar) | Baja | [history] | history.json corrupto descarta el historial sin migrar |
+| QP-015 | Resuelto (sin probar) | Baja | [diag] | `OpenStartTs` viejo infla el tiempo de `first-navigation-completed` |
 | QP-016 | Aceptado | Baja | [settings] | `LowMemoryWhenHidden` no afecta a paneles ya ocultos |
 | QP-017 | Aceptado | Baja | [cursor] | Empujón del cursor recortado en bordes / salto entre monitores |
 
@@ -85,7 +85,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-019 | Por verificar | Media | [webview] | Un clic sobre un panel precargado (encubierto) podría ir al panel y robar el foco |
 | QP-020 | Abierto | Baja | [webview] | Entorno de WebView2 precalentado sin paneles: si muere su navegador no se descarta |
 | QP-021 | Abierto | Baja | [i18n] | Traducciones de `Settings_PreloadPanels*` y `Settings_MenuStyleDesc` sin revisar |
-| QP-022 | Por verificar | Baja | [preview] | Minimizar sin pasar por `HidePanel` (Win+D) deja la preview hasta 1,5 s |
+| QP-022 | Resuelto (sin probar) | Baja | [preview] | Minimizar sin pasar por `HidePanel` (Win+D) deja la preview hasta 1,5 s |
 | QP-023 | Aceptado | Baja | [webview] | Una precarga no abierta muestra su badge de no leídos |
 | QP-024 | Aceptado | Baja | [webview] | Precarga interrumpida antes de mostrarse y con carga colgada queda viva y bloquea otras |
 | QP-025 | Aceptado | Baja | [settings] | "Precargar paneles" habilitado con Lite; el precalentamiento se decide solo al arrancar |
@@ -93,7 +93,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-027 | Aceptado | Baja | [preview] | Preview desalineada si el panel se mueve durante la espera |
 | QP-028 | Aceptado | Baja | [preview] | Sondeo de 50 ms deja `Task.Delay` sin cancelar |
 
-**Iteración 3** (sin commit al registrar; tareas 3.1 toast, 3.2 descargas al navegador, 3.3 proxy)
+**Iteración 3** (commit `705d040`; tareas 3.1 toast, 3.2 descargas al navegador, 3.3 proxy)
 
 | ID | Estado | Sev. | Área | Título |
 |---|---|---|---|---|
@@ -114,6 +114,16 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-043 | Aceptado | Baja | [toast] | La sombra semitransparente es clickeable y cierra el toast |
 | QP-044 | Aceptado | Baja | [proxy] | Un host DNS con etiqueta "0x…" se rechaza |
 | QP-045 | Aceptado | Baja | [proxy] | Si el reinicio vuelve sin salir, "Reiniciar ahora" queda deshabilitado |
+
+**Iteración 4** (spec `001-sync-cierre-y-menores`, sin commit)
+
+| ID | Estado | Sev. | Área | Título |
+|---|---|---|---|---|
+| QP-046 | Por verificar | Baja | [sync] | Google sin token guardado abre el navegador al sincronizar y retiene el gate (el cierre espera 10 s) |
+| QP-047 | Abierto | Baja | [settings] | `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca |
+| QP-048 | Abierto | Baja | [sync] | Un `Save` entre la serialización y `ClearDirty` deja el cambio sin subir hasta el próximo arranque |
+| QP-049 | Resuelto (sin probar) | Media | [tooling] | El hook `restrict-to-docs.ps1` bloquea al implementador y rutas válidas de `docs/` |
+| QP-050 | Abierto | Baja | [sync] | `StartAutoSync` del sync de arranque puede rearmar timers después del cierre |
 
 ---
 
@@ -182,17 +192,6 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Solución propuesta:** revisarlos con alguien que hable cada idioma; mantener el largo y
   el estilo de `Settings_LiteMode*`.
 
-### QP-005 — En modo Realtime, el último cambio antes de cerrar no se sube
-- **Estado:** Abierto (ya pasaba antes de la iteración 1) · **Severidad:** Media · **Área:** [sync] · **Origen:** revisión tarea 1.2
-- **Dónde:** `App.xaml.cs` → `OnExit`: `FlushPending()` → `SyncOnCloseAsync()` → `StopAutoSync()`.
-- **Síntoma:** con sincronización en tiempo real, un cambio hecho justo antes de salir queda
-  solo en local hasta el próximo arranque.
-- **Causa:** `FlushPending` dispara `Changed`, que arma el debounce de CloudSync, y
-  `StopAutoSync` lo cancela. `SyncOnCloseAsync` solo sube con el intervalo "al cerrar".
-- **Solución propuesta:** en `OnExit`, si `IsDirty` y el modo es Realtime, subir de forma
-  sincrónica con el mismo timeout de 10 s que usa `SyncOnCloseAsync`.
-- **Cómo verificar:** cambiar el tema, salir enseguida y comprobar en otra PC.
-
 ### QP-006 — Íconos custom en rutas de red se leen en el hilo de UI
 - **Estado:** Abierto · **Severidad:** Baja · **Área:** [icons] · **Origen:** revisión tarea 1.1
 - **Dónde:** `Services/IconCache.cs` → `Get` (rama no-http) → `Load` → `File.ReadAllBytes`.
@@ -200,13 +199,6 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
   lenta, el dock se congela al redibujar.
 - **Solución propuesta:** tratar las rutas `\\...` o de unidades con
   `DriveInfo.DriveType == Network` como remotas (caché + `RetryInBackground`).
-
-### QP-007 — Ícono custom roto se relee en cada rebuild
-- **Estado:** Abierto · **Severidad:** Baja · **Área:** [icons] · **Origen:** revisión tarea 1.1
-- **Dónde:** `Services/IconCache.cs` → `Get` (rama local).
-- **Síntoma:** una ruta custom con un archivo inválido se lee y decodifica en cada `RebuildApps`.
-- **Solución propuesta:** aplicar `_failedUntil` también a claves locales, o invalidar por
-  fecha de modificación del archivo.
 
 ### QP-012 — Volver la red no reintenta fallas de primera carga no listadas
 - **Estado:** Abierto · **Severidad:** Baja · **Área:** [webview] · **Origen:** tarea 1.5
@@ -219,23 +211,6 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
   recargaría la página) ni `OperationCanceled` (navegaciones que el panel manda al navegador).
 - **Solución propuesta:** registrar con DebugLog los `WebErrorStatus` reales y ampliar la
   lista con evidencia.
-
-### QP-014 — history.json corrupto descarta el historial sin migrar
-- **Estado:** Abierto · **Severidad:** Baja · **Área:** [history] · **Origen:** revisión tarea 1.2
-- **Dónde:** `Services/HistoryStore.cs` → `Load`.
-- **Síntoma:** si `history.json` existe pero no se puede leer, se arranca vacío y la
-  migración desde `settings.json` no corre (el archivo existe).
-- **Solución propuesta:** renombrar el archivo corrupto a `history.json.bad` antes de la
-  primera escritura, para poder recuperarlo a mano.
-
-### QP-015 — `OpenStartTs` viejo infla el tiempo de `first-navigation-completed`
-- **Estado:** Abierto · **Severidad:** Baja · **Área:** [diag] · **Origen:** tarea 1.7
-- **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `OpenStartTs`, handler de
-  `NavigationCompleted`; `Core/OverlayManager.cs` → `OpenApp`.
-- **Síntoma:** al reabrir un panel existente no hay `NavigationCompleted`, la marca queda
-  puesta y la próxima navegación interna registra un tiempo enorme. Solo afecta el log.
-- **Solución propuesta:** poner `OpenStartTs = 0` en `Reveal`/`ShowAndFocus` cuando el panel
-  ya completó su primera carga (`_firstContent.Task.IsCompleted`).
 
 ### QP-018 — Iteración 2 sin prueba en ejecución
 - **Estado:** Por verificar · **Severidad:** Alta · **Área:** [webview] [preview] · **Origen:** iteración 2
@@ -280,16 +255,9 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Síntoma:** los 7 idiomas distintos de inglés y español los tradujo un agente sin revisión. En fr/ja/zh la puntuación ("Dock :", "Dock:", "Dock：") sigue a la clave vecina `Settings_AnchorDesc`.
 - **Solución propuesta:** revisarlos con alguien que hable cada idioma.
 
-### QP-022 — Minimizar sin pasar por `HidePanel` (Win+D) deja la preview hasta 1,5 s
-- **Estado:** Por verificar · **Severidad:** Baja · **Área:** [preview] · **Origen:** revisión tarea 2.3
-- **Dónde:** `Core/OverlayManager.cs` → `RevealAsync` (bucle de espera de `FirstContent`, condición `win.IsClosed || !win.IsShownToUser`).
-- **Síntoma posible:** si durante la apertura el panel se minimiza por fuera de `HidePanel` (Win+D, minimizar el navegador dueño), `IsVisible` puede seguir en true y la preview topmost queda encima hasta el tope de 1,5 s.
-- **Solución propuesta:** agregar `win.WindowState == WindowState.Minimized` (o un chequeo de que el ancla no esté minimizada) a la condición de corte.
-- **Cómo verificar:** abrir un panel y apretar Win+D enseguida: la preview no queda flotando.
-
 ### QP-029 — Iteración 3 sin prueba en ejecución
 - **Estado:** Por verificar · **Severidad:** Alta · **Área:** [toast] [downloads] [proxy] · **Origen:** iteración 3
-- **Dónde:** tareas 3.1 (`Services/ToastService.cs`, `Overlay/ToastWindow.cs`), 3.2 (`Services/Downloads/*`, `AppWindow/AppHostWindow.xaml.cs` → `InitWebViewAsync`, switch `ChkSendDownloads` en `Settings/SettingsWindow`), 3.3 (`Services/WebViewEnvironment.cs` → `BuildArguments`, `App.xaml.cs` → `RestartAppAsync`/`OnStartup`, bloque Proxy en `Settings/SettingsWindow`). Commit: completar al commitear.
+- **Dónde:** tareas 3.1 (`Services/ToastService.cs`, `Overlay/ToastWindow.cs`), 3.2 (`Services/Downloads/*`, `AppWindow/AppHostWindow.xaml.cs` → `InitWebViewAsync`, switch `ChkSendDownloads` en `Settings/SettingsWindow`), 3.3 (`Services/WebViewEnvironment.cs` → `BuildArguments`, `App.xaml.cs` → `RestartAppAsync`/`OnStartup`, bloque Proxy en `Settings/SettingsWindow`). Commit: `705d040`.
 - **Síntoma:** compila con 0 advertencias y pasó revisión de código (con pasada de seguridad en 3.2 y 3.3), pero nadie la ejecutó. El servidor loopback se probó con un programa descartable (403/405/404/HEAD/GET+410/TryUnregister/Shutdown/MIME), no dentro de la app.
 - **Cómo verificar:** recorrer esta checklist. Cada fallo → entrada nueva con su ID. Si pasa todo, marcar Resuelto.
   - [ ] Con `QUICKPANEL_DEBUG=1`, bandeja → "Probar notificaciones": se ven los 4 tipos en tema claro y oscuro; se apilan hasta 3 (el más viejo se va al llegar el cuarto); el borde se consume y se pausa con el mouse encima; el botón de acción se ve y responde.
@@ -358,6 +326,34 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Síntoma:** los 7 idiomas distintos de inglés y español los tradujo un agente sin revisión.
 - **Solución propuesta:** revisarlos con alguien que hable cada idioma.
 
+### QP-046 — Google sin token guardado abre el navegador al sincronizar y retiene el gate
+- **Estado:** Por verificar (ya pasaba antes) · **Severidad:** Baja · **Área:** [sync] · **Origen:** revisión de la spec 001, T1
+- **Dónde:** `Services/CloudSync/GoogleDriveSyncProvider.cs` → `EnsureServiceAsync` (`GoogleWebAuthorizationBroker.AuthorizeAsync` sin token de cancelación); `CloudSyncService.SyncOnCloseAsync`.
+- **Síntoma posible:** si el token store de Google está vacío o corrupto con la cuenta vinculada, cualquier sync abre el navegador para autorizar y retiene `_gate` sin límite. Desde la spec 001, el cierre espera ese gate y tarda los 10 s completos.
+- **Cómo reproducir:** con Google vinculado, borrar la carpeta del token store y salir de la app.
+- **Solución propuesta:** en los syncs automáticos y al cerrar, no autorizar de forma interactiva: cargar el token del store y fallar si no hay (como OneDrive con `allowInteractive: false`).
+- **Cómo verificar:** sin token, salir es inmediato y no se abre el navegador.
+
+### QP-047 — `settings.json` se escribe sin temporal: cortar el proceso a mitad lo trunca
+- **Estado:** Abierto (ya pasaba antes) · **Severidad:** Baja · **Área:** [settings] · **Origen:** revisión de la spec 001, T1
+- **Dónde:** `Services/SettingsService.cs` → `Replace`, `Save` (`File.WriteAllText` directo).
+- **Síntoma posible:** si el proceso termina justo durante la escritura (por ejemplo, al vencer los 10 s del sync al cerrar mientras `Replace` escribe), `settings.json` queda truncado y `Load` arranca con la configuración por defecto.
+- **Solución propuesta:** escribir a un temporal y `File.Move(tmp, FilePath, overwrite: true)`, como `HistoryStore.WriteSnapshot` e `IconCache.WriteToDisk`.
+- **Cómo verificar:** revisión de código; la ventana es de milisegundos.
+
+### QP-048 — Un `Save` entre la serialización y `ClearDirty` deja el cambio sin subir hasta el próximo arranque
+- **Estado:** Abierto (ya pasaba antes) · **Severidad:** Baja · **Área:** [sync] · **Origen:** revisión de la spec 001, T1
+- **Dónde:** `Services/CloudSync/CloudSyncService.cs` → `UploadAsync` (`SerializeCurrent` → subida → `ClearDirty`).
+- **Síntoma:** un cambio guardado en la UI durante la subida queda con `IsDirty = false` y no se sube hasta el sync del próximo arranque. No se pierde.
+- **Solución propuesta:** una versión de dirty (contador) que `UploadAsync` captura al serializar y que `ClearDirty` solo limpia si no cambió.
+
+### QP-050 — `StartAutoSync` del sync de arranque puede rearmar timers después del cierre
+- **Estado:** Abierto · **Severidad:** Baja · **Área:** [sync] · **Origen:** revisión de la spec 001
+- **Dónde:** `App.xaml.cs` → `OnStartup` (`Task.Run { await SyncAsync(); StartAutoSync(); }`), `OnExit`; `CloudSyncService.StartAutoSync` / `StopAutoSync`.
+- **Síntoma:** si el sync de arranque dura más que los 10 s de espera al cerrar, o en la rama `_restarting` (que no espera), `StartAutoSync` puede rearmar los timers y la suscripción a `Changed` después del último `StopAutoSync`. En la práctica no tiene efecto, porque el proceso termina enseguida.
+- **Causa:** `StartAutoSync` corre en el pool y toca campos estáticos sin sincronizar, en paralelo con `StopAutoSync`, que corre en el hilo de UI.
+- **Solución propuesta:** un flag `_shuttingDown` en `CloudSyncService` que `StopAutoSync` del cierre ponga y que `StartAutoSync` respete.
+
 ---
 
 ## Aceptados (conocidos, sin arreglo previsto)
@@ -402,4 +398,64 @@ Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo n
 
 ## Resueltos
 
-_(vacío; mover acá las entradas cerradas con `Resuelto en: <hash>`)_
+### QP-005 — En modo Realtime, el último cambio antes de cerrar no se sube
+- **Estado:** Resuelto (sin probar) · **Severidad:** Media · **Área:** [sync] · **Origen:** revisión tarea 1.2
+- **Dónde:** `App.xaml.cs` → `OnExit`: `FlushPending()` → `SyncOnCloseAsync()` → `StopAutoSync()`.
+- **Síntoma:** con sincronización en tiempo real, un cambio hecho justo antes de salir queda
+  solo en local hasta el próximo arranque.
+- **Causa:** `FlushPending` dispara `Changed`, que arma el debounce de CloudSync, y
+  `StopAutoSync` lo cancela. `SyncOnCloseAsync` solo sube con el intervalo "al cerrar".
+- **Solución propuesta:** en `OnExit`, si `IsDirty` y el modo es Realtime, subir de forma
+  sincrónica con el mismo timeout de 10 s que usa `SyncOnCloseAsync`.
+- **Cómo verificar:** cambiar el tema, salir enseguida y comprobar en otra PC.
+- **Arreglo:** `CloudSyncService.SyncOnCloseAsync` cubre Realtime y retiene el gate durante la subida (`SyncCoreAsync`); `App.OnExit` corre el sync en el pool con tope de 10 s y llama `StopAutoSync` antes y después.
+- **Resuelto en:** sin commit (spec 001)
+
+### QP-007 — Ícono custom roto se relee en cada rebuild
+- **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [icons] · **Origen:** revisión tarea 1.1
+- **Dónde:** `Services/IconCache.cs` → `Get` (rama local).
+- **Síntoma:** una ruta custom con un archivo inválido se lee y decodifica en cada `RebuildApps`.
+- **Solución propuesta:** aplicar `_failedUntil` también a claves locales, o invalidar por
+  fecha de modificación del archivo.
+- **Arreglo:** `IconCache.Get` aplica `_failedUntil` (5 min) también a rutas locales.
+- **Resuelto en:** sin commit (spec 001)
+
+### QP-014 — history.json corrupto descarta el historial sin migrar
+- **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [history] · **Origen:** revisión tarea 1.2
+- **Dónde:** `Services/HistoryStore.cs` → `Load`.
+- **Síntoma:** si `history.json` existe pero no se puede leer, se arranca vacío y la
+  migración desde `settings.json` no corre (el archivo existe).
+- **Solución propuesta:** renombrar el archivo corrupto a `history.json.bad` antes de la
+  primera escritura, para poder recuperarlo a mano.
+- **Arreglo:** `HistoryStore.Load`: ante `JsonException` mueve a `history.json.bad` y corre `Migrate()`.
+- **Resuelto en:** sin commit (spec 001)
+
+### QP-015 — `OpenStartTs` viejo infla el tiempo de `first-navigation-completed`
+- **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [diag] · **Origen:** tarea 1.7
+- **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `OpenStartTs`, handler de
+  `NavigationCompleted`; `Core/OverlayManager.cs` → `OpenApp`.
+- **Síntoma:** al reabrir un panel existente no hay `NavigationCompleted`, la marca queda
+  puesta y la próxima navegación interna registra un tiempo enorme. Solo afecta el log.
+- **Solución propuesta:** poner `OpenStartTs = 0` en `Reveal`/`ShowAndFocus` cuando el panel
+  ya completó su primera carga (`_firstContent.Task.IsCompleted`).
+- **Arreglo:** `AppHostWindow.Reveal` y `ShowAndFocus` ponen `OpenStartTs = 0` si la primera carga ya terminó.
+- **Resuelto en:** sin commit (spec 001)
+
+### QP-022 — Minimizar sin pasar por `HidePanel` (Win+D) deja la preview hasta 1,5 s
+- **Estado:** Resuelto (sin probar) · **Severidad:** Baja · **Área:** [preview] · **Origen:** revisión tarea 2.3
+- **Dónde:** `Core/OverlayManager.cs` → `RevealAsync` (bucle de espera de `FirstContent`, condición `win.IsClosed || !win.IsShownToUser`).
+- **Síntoma posible:** si durante la apertura el panel se minimiza por fuera de `HidePanel` (Win+D, minimizar el navegador dueño), `IsVisible` puede seguir en true y la preview topmost queda encima hasta el tope de 1,5 s.
+- **Solución propuesta:** agregar `win.WindowState == WindowState.Minimized` (o un chequeo de que el ancla no esté minimizada) a la condición de corte.
+- **Cómo verificar:** abrir un panel y apretar Win+D enseguida: la preview no queda flotando.
+- **Arreglo:** `OverlayManager.RevealAsync` corta la espera de la preview también si el panel o el ancla están minimizados (`Gone()`).
+- **Resuelto en:** sin commit (spec 001)
+
+### QP-049 — El hook `restrict-to-docs.ps1` bloquea al implementador y rutas válidas de `docs/`
+- **Estado:** Resuelto (sin probar) · **Severidad:** Media · **Área:** [tooling] · **Origen:** spec 001
+- **Dónde:** `.claude/agents/orquestador.md` (hook en el frontmatter), `.claude/settings.json` (`"agent": "orquestador"`), `.claude/hooks/restrict-to-docs.ps1`.
+- **Síntoma:** (1) los `Edit`/`Write` del implementador fuera de `docs/` se bloquean con "el orquestador solo puede escribir dentro de docs/" (en T1 no se bloquearon: hipótesis, timeout de 10 s de PowerShell en frío, que no bloquea). (2) Los `Write` del orquestador a `docs/specs/...` también se bloquean.
+- **Causa:** (1) el hook del agente principal se aplica a toda la sesión, incluidos los subagentes. (2) Hipótesis: PowerShell 5 lee stdin sin UTF-8 y la "ó" de "Programación" llega rota, así que la comparación con `CLAUDE_PROJECT_DIR` falla.
+- **Solución propuesta:** en el script, `[Console]::InputEncoding = [System.Text.Encoding]::UTF8` (y `OutputEncoding`); salir con 0 si `$data.agent_type` existe y no es `orquestador` (confirmar que Claude Code manda ese campo); subir el `timeout` a 30.
+- **Cómo verificar:** el implementador edita código; el orquestador escribe en `docs/specs/` con `Write`; el orquestador sigue bloqueado fuera de `docs/`.
+- **Arreglo:** Lucas corrigió `restrict-to-docs.ps1` (stdin en UTF-8 y paso libre si `agent_type` no es `orquestador`); el implementador y el orquestador escriben bien desde la T1 de la spec 001. El `timeout` del frontmatter sigue en 10 s: si PowerShell tarda más, el hook no bloquea (subirlo a 30 es opcional).
+- **Resuelto en:** sin commit (fuera del código de la app)

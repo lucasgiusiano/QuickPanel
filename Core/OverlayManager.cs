@@ -395,17 +395,21 @@ public sealed class OverlayManager : IDisposable
             // Mantener la preview encima hasta que el panel real pinte su primer contenido (tope 1,5 s),
             // revisando cada 50 ms: si mientras tanto el panel se oculta o se cierra, la preview se va
             // de inmediato (no hay nada debajo que tapar).
+            var w = win;
+            // Minimizar el panel o el navegador sin pasar por HidePanel (Win+D, minimizar el dueño)
+            // no cambia IsShownToUser, así que también se chequea el estado de minimizado.
+            bool Gone() => w.IsClosed || !w.IsShownToUser || w.WindowState == WindowState.Minimized || Anchor.IsMinimized;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             while (!win.FirstContent.IsCompleted && sw.ElapsedMilliseconds < 1500)
             {
                 await Task.WhenAny(win.FirstContent, Task.Delay(50));
                 if (ticket != _revealTicket) return;
-                if (win.IsClosed || !win.IsShownToUser) { proxy.HideNow(); return; }
+                if (Gone()) { proxy.HideNow(); return; }
             }
             // Un frame más para el compositor: así no se ve el blanco del WebView recién descubierto.
             await Task.Delay(60);
             if (ticket != _revealTicket) return;
-            if (win.IsClosed || !win.IsShownToUser) { proxy.HideNow(); return; }
+            if (Gone()) { proxy.HideNow(); return; }
             proxy.FadeOut();
         }
         catch

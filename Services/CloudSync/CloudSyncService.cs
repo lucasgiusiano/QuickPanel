@@ -155,29 +155,32 @@ public static class CloudSyncService
         if (!await _gate.WaitAsync(0, ct).ConfigureAwait(false))
             return new SyncRunResult(SyncOutcome.UpToDate); // ya hay un sync corriendo
 
-        try
-        {
-            var remoteJson = await provider.DownloadAsync(ct).ConfigureAwait(false);
-            if (remoteJson == null)
-            {
-                await UploadAsync(provider, ct).ConfigureAwait(false);
-                return Done(SyncOutcome.Uploaded);
-            }
-
-            var remote = SettingsService.Deserialize(remoteJson);
-            if (remote == null) return new SyncRunResult(SyncOutcome.Failed);
-
-            var now = DateTimeOffset.UtcNow;
-            var result = SyncMerger.Merge(SettingsService.Current, remote, now);
-
-            SettingsService.Replace(result.Merged);
-            await UploadAsync(provider, ct).ConfigureAwait(false);
-
-            var outcome = result.HasConflicts ? SyncOutcome.Conflicts : SyncOutcome.Merged;
-            return Done(outcome, result.Conflicts);
-        }
+        try { return await SyncCoreAsync(provider, ct).ConfigureAwait(false); }
         catch { return new SyncRunResult(SyncOutcome.Failed); }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>Cuerpo del sync normal, sin gate: el llamador ya lo tiene tomado.</summary>
+    private static async Task<SyncRunResult> SyncCoreAsync(ICloudSyncProvider provider, CancellationToken ct)
+    {
+        var remoteJson = await provider.DownloadAsync(ct).ConfigureAwait(false);
+        if (remoteJson == null)
+        {
+            await UploadAsync(provider, ct).ConfigureAwait(false);
+            return Done(SyncOutcome.Uploaded);
+        }
+
+        var remote = SettingsService.Deserialize(remoteJson);
+        if (remote == null) return new SyncRunResult(SyncOutcome.Failed);
+
+        var now = DateTimeOffset.UtcNow;
+        var result = SyncMerger.Merge(SettingsService.Current, remote, now);
+
+        SettingsService.Replace(result.Merged);
+        await UploadAsync(provider, ct).ConfigureAwait(false);
+
+        var outcome = result.HasConflicts ? SyncOutcome.Conflicts : SyncOutcome.Merged;
+        return Done(outcome, result.Conflicts);
     }
 
     // ── Sync automático (intervalos + debounce) ────────────────────
@@ -206,13 +209,27 @@ public static class CloudSyncService
         _debounceTimer?.Dispose(); _debounceTimer = null;
     }
 
-    /// <summary>Sync al cerrar la app, si el intervalo es OnAppClose y hay cambios pendientes.</summary>
+    /// <summary>Sync al cerrar la app, si el intervalo es OnAppClose o Realtime y hay cambios pendientes.</summary>
     public static async Task SyncOnCloseAsync(CancellationToken ct = default)
     {
         if (!IsLinked) return;
-        if (SettingsService.Current.SyncInterval != SyncInterval.OnAppClose) return;
-        if (!SettingsService.IsDirty) return;
-        await SyncAsync(ct).ConfigureAwait(false);
+        var interval = SettingsService.Current.SyncInterval;
+        if (interval is not (SyncInterval.OnAppClose or SyncInterval.Realtime)) return;
+
+        var provider = Current;
+        if (provider == null) return;
+
+        // Espera un sync en curso (debounce de Realtime o intervalo) y retiene el gate durante
+        // toda la subida, para que un debounce rezagado no lo tome y se saltee la subida al cerrar.
+        // El tope de espera lo pone quien llama.
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (SettingsService.IsDirty)
+                await SyncCoreAsync(provider, ct).ConfigureAwait(false);
+        }
+        catch { /* no bloquear el cierre */ }
+        finally { _gate.Release(); }
     }
 
     private static void OnChangedDebounced()

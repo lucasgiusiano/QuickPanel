@@ -80,8 +80,22 @@ public static class IconCache
         }
 
         // Ruta local: lectura de disco rápida, se mantiene sincrónica.
+        // Caché negativa también para íconos custom locales, así un archivo inválido no se relee
+        // y decodifica en cada rebuild del dock (mismo plazo que los remotos).
+        lock (_lock)
+        {
+            if (_failedUntil.TryGetValue(key, out var until) && DateTime.UtcNow < until) return null;
+        }
         var img = Load(key, out var bytes);
-        if (img != null) StoreRemote(key, img, bytes);
+        if (img != null)
+        {
+            StoreRemote(key, img, bytes);
+            lock (_lock) { _failedUntil.Remove(key); }
+        }
+        else
+        {
+            lock (_lock) { _failedUntil[key] = DateTime.UtcNow.AddMinutes(5); }
+        }
         return img;
     }
 

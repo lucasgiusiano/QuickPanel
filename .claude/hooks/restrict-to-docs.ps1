@@ -4,9 +4,18 @@
 # Ante cualquier error se bloquea (falla cerrado).
 
 $ErrorActionPreference = 'Stop'
+# PowerShell 5 no lee stdin en UTF-8: sin esto, rutas con tildes ("Programación") llegan rotas.
+[Console]::InputEncoding  = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 try {
     $raw  = [Console]::In.ReadToEnd()
     $data = $raw | ConvertFrom-Json
+
+    # El hook vive en el frontmatter del orquestador, pero se aplica a toda la sesión.
+    # Cuando la llamada viene de un subagente (implementador, revisor), el JSON trae
+    # agent_type: a esos no se los restringe.
+    if ($data.agent_type -and $data.agent_type -ne 'orquestador') { exit 0 }
+
     $path = $data.tool_input.file_path
     if ([string]::IsNullOrWhiteSpace($path)) { exit 0 }  # herramienta sin ruta: no aplica
 

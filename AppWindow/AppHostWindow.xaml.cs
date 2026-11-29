@@ -280,6 +280,9 @@ public partial class AppHostWindow : Window
         Topmost = true; Topmost = false;
         ForceWebViewRepaint();
         StartPreviewCapture();
+        // El panel ya cargó: no habrá un NavigationCompleted "de apertura" y la marca inflaría
+        // la próxima navegación (solo diagnóstico).
+        if (_firstContent.Task.IsCompleted) OpenStartTs = 0;
         return true;
     }
 
@@ -836,6 +839,9 @@ public partial class AppHostWindow : Window
         Activate();
         Topmost = true; Topmost = false;
         ForceWebViewRepaint();
+        // El panel ya cargó: no habrá un NavigationCompleted "de apertura" y la marca inflaría
+        // la próxima navegación (solo diagnóstico).
+        if (_firstContent.Task.IsCompleted) OpenStartTs = 0;
     }
 
     /// <summary>

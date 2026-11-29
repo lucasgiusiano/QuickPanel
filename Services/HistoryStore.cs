@@ -44,7 +44,19 @@ public static class HistoryStore
                 var d = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(HistoryPath));
                 if (d != null) Sanitize(d);
             }
-            catch { /* corrupto: arrancar vacío; no se sobrescribe hasta que haya un cambio */ }
+            catch (JsonException)
+            {
+                // JSON corrupto: se aparta como .bad (queda ahí para recuperarlo a mano) y se
+                // migra desde settings.json en vez de arrancar vacío para siempre.
+                try
+                {
+                    File.Move(HistoryPath, HistoryPath + ".bad", overwrite: true);
+                }
+                catch { return; } // no se pudo apartar: arrancar vacío como antes
+                Migrate();
+                return;
+            }
+            catch { /* IO/archivo bloqueado: arrancar vacío; no se sobrescribe hasta que haya un cambio */ }
             return;
         }
 

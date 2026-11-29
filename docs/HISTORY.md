@@ -18,9 +18,20 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ---
 
+## 2026-11-29 — Sync al cerrar en Realtime y correcciones menores
+- **Spec:** docs/specs/001-sync-cierre-y-menores/
+- **Commits:** sin commit
+- **Qué cambió:**
+  - Realtime sube lo pendiente al salir: `SyncOnCloseAsync` cubre Realtime, espera un sync en curso y retiene el gate durante la subida (`SyncCoreAsync`); `OnExit` lo corre en el pool con tope de 10 s (QP-005).
+  - La preview de apertura se corta si el panel o el navegador se minimizan (QP-022).
+  - `history.json` corrupto se aparta como `.bad` y se intenta la migración (QP-014).
+  - Caché negativa de 5 min para íconos custom locales rotos (QP-007); `OpenStartTs` se limpia al reabrir un panel ya cargado (QP-015).
+- **Piezas nuevas:** `CloudSyncService.SyncCoreAsync` (privado). Sin settings ni claves nuevas.
+- **Pendiente:** prueba manual (checklist en `tasks.md`); QP-046 a QP-048 y QP-050 (riesgos que señaló la revisión, previos o inocuos).
+
 ## nov 2026 — Iteración 3: toast propio, descargas al navegador y proxy
 - **Spec:** sin spec (prompt de la iteración 3, antes de este sistema)
-- **Commits:** sin commit al registrar
+- **Commits:** `705d040`
 - **Qué cambió:**
   - Toast propio con borde que se consume como timer, apilado y pausa al pasar el mouse.
   - Las descargas de los paneles se entregan al navegador anfitrión por rebote en `127.0.0.1`; fallback a Descargas con toast.

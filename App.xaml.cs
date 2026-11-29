@@ -306,6 +306,9 @@ public partial class App : Application
         SettingsService.FlushPending();
         HistoryStore.Flush();
 
+        // Cancela el debounce de Realtime para que no dispare en paralelo con el sync al cerrar.
+        Services.CloudSync.CloudSyncService.StopAutoSync();
+
         if (_restarting)
         {
             // Reinicio: la instancia nueva sincroniza al arrancar (salvo "Solo manual"), así que
@@ -315,14 +318,19 @@ public partial class App : Application
         }
         else
         {
-            // Si el intervalo es "al cerrar" y hay cambios pendientes, subir antes de salir.
+            // Si el intervalo es "al cerrar" o Realtime y hay cambios pendientes, subir antes de salir.
             try
             {
-                Services.CloudSync.CloudSyncService.SyncOnCloseAsync()
+                // Se corre en el pool para que el código de los providers no capture el contexto
+                // del hilo de UI, que está bloqueado en este Wait.
+                Task.Run(() => Services.CloudSync.CloudSyncService.SyncOnCloseAsync())
                     .Wait(TimeSpan.FromSeconds(10));
             }
             catch { /* no bloquear el cierre por un fallo de red */ }
         }
+
+        // Idempotente: cubre el StartAutoSync() del sync de arranque si terminó durante la espera
+        // de arriba y volvió a armar timers/suscripción.
         Services.CloudSync.CloudSyncService.StopAutoSync();
 
         CloseOverlaysAndInput();
