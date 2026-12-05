@@ -132,7 +132,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-051 | Aceptado | Baja | [webview] [proxy] | Tras una caída del navegador, el entorno nuevo aplica el proxy pendiente sin reiniciar |
 | QP-052 | Por verificar | Baja | [webview] | `OnProcessFailed` resetea el entorno quizás antes de liberar el UserDataFolder |
 
-**Cambio suelto** (logins en el panel, sin commit)
+**Cambio suelto** (logins en el panel, commit `c7c713b`)
 
 | ID | Estado | Sev. | Área | Título |
 |---|---|---|---|---|
