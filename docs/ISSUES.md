@@ -138,7 +138,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 |---|---|---|---|---|
 | QP-053 | Por verificar | Media | [webview] | Logins abiertos en ventana nueva quedan en el panel: sin prueba en ejecución |
 
-**Spec 003** (`003-enrutado-de-links`, sin commit)
+**Spec 003** (`003-enrutado-de-links`, commit `404658f`)
 
 | ID | Estado | Sev. | Área | Título |
 |---|---|---|---|---|

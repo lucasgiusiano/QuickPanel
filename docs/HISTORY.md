@@ -20,7 +20,7 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ## 2026-12-05 — Enrutado de links unificado
 - **Spec:** docs/specs/003-enrutado-de-links/
-- **Commits:** sin commit
+- **Commits:** `404658f`
 - **Qué cambió:**
   - Navegaciones y ventanas nuevas usan el mismo clasificador: mismo dominio base que la app o login → panel; resto → navegador (D-018). Cambiar de cuenta en Gmail/Calendar queda en el panel.
   - El dominio base contempla dominios de país (`banco.com.uy` ≠ `tienda.com.uy`) y compara en punycode (`IdnHost`).
