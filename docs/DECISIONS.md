@@ -30,6 +30,7 @@ un agente queda `Pendiente` hasta que Lucas lo confirme.
 | D-015 | Vigente | Funciones descartadas |
 | D-016 | Pendiente | Una sola instancia por app entre ventanas |
 | D-017 | Vigente | Trabajo con agentes y `docs/` como memoria |
+| D-018 | Vigente | Un solo clasificador de links: dominio base o login → panel |
 
 ## Decisiones
 
@@ -114,3 +115,10 @@ un agente queda `Pendiente` hasta que Lucas lo confirme.
 ### D-017 — Trabajo con agentes y `docs/` como memoria
 - **Estado:** Vigente · **Fecha:** nov 2026
 - **Decisión (Lucas):** orquestador (Opus) diagnostica y planifica, implementador (Sonnet) escribe código, revisor (Opus) revisa. El contexto del proyecto vive en `docs/` (CONTEXT, HISTORY, DECISIONS, ISSUES, specs) y graphify guía la navegación del código.
+
+### D-018 — Un solo clasificador de links: dominio base o login → panel
+- **Estado:** Vigente · **Fecha:** 2026-12-05 (spec 003)
+- **Decisión (Lucas):** navegaciones y ventanas nuevas usan la misma regla (`Core/LinkClassifier.cs`). Interno = mismo dominio registrable que la app (con dominios de país como `com.uy`) o página de login conocida → queda en el panel; un popup con tamaño va a `AuthPopupWindow`. Externo → navegador.
+- **Por qué:** con dos reglas distintas, el cambio de cuenta de Gmail (ventana nueva al mismo dominio) salía al navegador. Es el modelo de Nativefier; Ferdium confirma que los popups OAuth necesitan ventana hija con `window.opener`.
+- **Descartado:** regla `/u/N` solo para Google; comparar por host exacto (rompe apps con varios subdominios como Slack); lista completa de sufijos públicos; reglas por app estilo Rambox/Wavebox (posible mejora futura).
+- **Consecuencia aceptada:** links `_blank` del mismo dominio base (Meet desde Calendar, Docs desde Gmail) reemplazan el contenido del panel en vez de abrir el navegador.

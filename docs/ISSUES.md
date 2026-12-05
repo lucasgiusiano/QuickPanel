@@ -138,6 +138,14 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 |---|---|---|---|---|
 | QP-053 | Por verificar | Media | [webview] | Logins abiertos en ventana nueva quedan en el panel: sin prueba en ejecución |
 
+**Spec 003** (`003-enrutado-de-links`, sin commit)
+
+| ID | Estado | Sev. | Área | Título |
+|---|---|---|---|---|
+| QP-054 | Abierto | Media | [webview] | Popup de login abierto con `window.open` sin tamaño se navega en el panel y pierde `window.opener` |
+| QP-055 | Aceptado | Baja | [webview] | Con la URL de la app inválida, todo link `_blank` http(s) se abre en el panel |
+| QP-056 | Aceptado | Baja | [webview] | Dominio base heurístico: `*.github.io` y sufijos no listados se agrupan mal |
+
 ---
 
 ## Entradas abiertas
@@ -369,9 +377,20 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
   - [ ] Una app con "Continuar con Google" en popup (ej. Notion): se abre una ventana de QuickPanel, al terminar se cierra sola y la app queda logueada; el panel no se oculta mientras la ventana tiene el foco.
   - [ ] Un link externo normal (`target=_blank` a otro dominio) sigue yendo al navegador.
 
+### QP-054 — Popup de login abierto con `window.open` sin tamaño se navega en el panel y pierde `window.opener`
+- **Estado:** Abierto · **Severidad:** Media · **Área:** [webview] · **Origen:** spec 003 (riesgo conocido; Ferdium #2538)
+- **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `OnNewWindowRequested` (usa `WindowFeatures.HasSize` para decidir popup).
+- **Síntoma posible:** un "Continuar con Google/Microsoft" que abre el login con `window.open(url)` sin tamaño se navega en el panel: la página de la app se reemplaza y, al terminar, el login no puede devolver el resultado por `window.opener`; la app queda sin loguear.
+- **Cómo reproducir:** una app cuyo botón de login use `window.open` sin features; pulsar el botón.
+- **Solución propuesta:** si la URL es de login (`LinkClassifier.IsAuthUrl`) y no es claramente un link (`ev.IsUserInitiated` con `Name` vacío no alcanza a distinguirlo), abrirla en `AuthPopupWindow` en vez de navegar en el panel. Contra: "Acceder" de Calendar (link con `noopener`) quedaría en el popup en lugar del panel. Decidir con un caso real.
+- **Cómo verificar:** el login en popup sin tamaño termina y la app queda logueada.
+
 ---
 
 ## Aceptados (conocidos, sin arreglo previsto)
+
+- **QP-055 [webview] Con la URL de la app inválida, todo link `_blank` http(s) se abre en el panel.** `LinkClassifier.IsInternal` devuelve true si `_app.Url` no parsea como absoluta ("ante la duda, no sacar del panel", como hacía `IsSameApp` en navegaciones). Solo pasa con un `settings.json` editado a mano: los diálogos siempre anteponen `https://`. Se acepta.
+- **QP-056 [webview] Dominio base heurístico.** `LinkClassifier.RegistrableDomain` usa 2 etiquetas, o 3 bajo un ccTLD con segundo nivel conocido (`com.uy`, `co.uk`…), sin la lista de sufijos públicos. `user.github.io` agrupa todo `github.io` (ya pasaba) y sufijos no listados se agrupan de más. Se acepta: no se agregan paquetes; si molesta un caso concreto, se suma al set.
 
 Registrados para que nadie los "descubra" de nuevo. Reabrir solo con un motivo nuevo.
 

@@ -672,7 +672,7 @@ public partial class AppHostWindow : Window
             {
                 if (ev.IsRedirected) return;          // no interceptar redirects internos
                 if (!IsTopLevel(ev)) return;          // solo navegación principal
-                if (IsSameApp(ev.Uri)) return;        // mismo dominio: queda en el panel
+                if (LinkClassifier.IsInternal(ev.Uri, _app.Url)) return; // interna: queda en el panel
 
                 ev.Cancel = true;
                 OpenInBrowser(ev.Uri);
@@ -1028,36 +1028,22 @@ public partial class AppHostWindow : Window
         UnreadChanged?.Invoke(this);
     }
 
-    private static readonly string[] AuthHosts =
-    {
-        "accounts.google.com", "login.microsoftonline.com", "login.live.com",
-        "appleid.apple.com", "facebook.com", "auth0.com", "okta.com", "duosecurity.com"
-    };
-
-    /// <summary>True si la URL es de un proveedor de login federado (Google, Microsoft…).</summary>
-    private static bool IsAuthUrl(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-        var host = uri.Host;
-        return AuthHosts.Any(a => host.Equals(a, StringComparison.OrdinalIgnoreCase)
-                               || host.EndsWith("." + a, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>
-    /// Ventanas nuevas (target=_blank, window.open). Por defecto van al navegador, salvo
-    /// los logins: si salieran, la sesión quedaría en el navegador y no en el panel.
-    /// - Popup con tamaño (OAuth) de la app o de un login → ventana propia con el mismo
-    ///   perfil, para conservar window.opener.
-    /// - Link a un login (ej. "Acceder", "Agregar otra cuenta" de Gmail) → en el panel.
+    /// Ventanas nuevas (target=_blank, window.open). Regla (LinkClassifier): interna = mismo
+    /// dominio base que la app o un login federado; el resto es externa.
+    /// - Popup con tamaño (OAuth) interno o en blanco → ventana propia con el mismo perfil,
+    ///   para conservar window.opener.
+    /// - Link interno (ej. cambio de cuenta de Gmail, login) → se navega en el panel.
+    /// - Link externo → navegador.
     /// </summary>
     private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs ev)
     {
         var url = ev.Uri ?? "";
-        bool auth = IsAuthUrl(url);
+        bool isInternal = LinkClassifier.IsInternal(url, _app.Url);
         bool blank = url.Length == 0 || url.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
         bool sizedPopup = ev.WindowFeatures.HasSize;
 
-        if (sizedPopup && _webEnv != null && (auth || blank || IsSameApp(url)))
+        if (sizedPopup && _webEnv != null && (isInternal || blank))
         {
             var deferral = ev.GetDeferral();
             AuthPopupWindow? popup = null;
@@ -1079,24 +1065,8 @@ public partial class AppHostWindow : Window
         }
 
         ev.Handled = true;
-        if (auth) Web.CoreWebView2.Navigate(url);
+        if (isInternal) Web.CoreWebView2.Navigate(url);
         else if (!blank) OpenInBrowser(url);
-    }
-
-    /// <summary>True si la URL pertenece al mismo dominio raíz que la app (queda en el panel).</summary>
-    private bool IsSameApp(string url)
-    {
-        try
-        {
-            var host = new Uri(url).Host;
-            // Flujos de login federado (Google, Microsoft, etc.) deben quedar en el panel.
-            if (IsAuthUrl(url)) return true;
-
-            var target = RootDomain(host);
-            var appHost = RootDomain(new Uri(_app.Url).Host);
-            return string.Equals(target, appHost, StringComparison.OrdinalIgnoreCase);
-        }
-        catch { return true; } // ante la duda, no sacar del panel
     }
 
     /// <summary>Solo navegaciones http/https se consideran para externalizar.</summary>
@@ -1105,13 +1075,6 @@ public partial class AppHostWindow : Window
         if (string.IsNullOrEmpty(ev.Uri)) return false;
         return ev.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             || ev.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Dominio raíz (últimas dos etiquetas) para comparar ignorando subdominios.</summary>
-    private static string RootDomain(string host)
-    {
-        var parts = host.Split('.');
-        return parts.Length <= 2 ? host : string.Join('.', parts[^2], parts[^1]);
     }
 
     /// <summary>
