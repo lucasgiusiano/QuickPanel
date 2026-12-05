@@ -659,13 +659,7 @@ public partial class AppHostWindow : Window
             s.IsGeneralAutofillEnabled = !lite;
             s.IsPasswordAutosaveEnabled = !lite;
 
-            Web.CoreWebView2.NewWindowRequested += (_, ev) =>
-            {
-                // Links que la app intenta abrir en ventana nueva (target=_blank, popups)
-                // → al navegador, no dentro del panel.
-                ev.Handled = true;
-                OpenInBrowser(ev.Uri);
-            };
+            Web.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
 
             // Descargas del panel: se bajan a una carpeta temporal y se rebotan al navegador
             // anfitrión (no hace nada en modo escritorio ni con el ajuste apagado).
@@ -1040,6 +1034,55 @@ public partial class AppHostWindow : Window
         "appleid.apple.com", "facebook.com", "auth0.com", "okta.com", "duosecurity.com"
     };
 
+    /// <summary>True si la URL es de un proveedor de login federado (Google, Microsoft…).</summary>
+    private static bool IsAuthUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host;
+        return AuthHosts.Any(a => host.Equals(a, StringComparison.OrdinalIgnoreCase)
+                               || host.EndsWith("." + a, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Ventanas nuevas (target=_blank, window.open). Por defecto van al navegador, salvo
+    /// los logins: si salieran, la sesión quedaría en el navegador y no en el panel.
+    /// - Popup con tamaño (OAuth) de la app o de un login → ventana propia con el mismo
+    ///   perfil, para conservar window.opener.
+    /// - Link a un login (ej. "Acceder", "Agregar otra cuenta" de Gmail) → en el panel.
+    /// </summary>
+    private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs ev)
+    {
+        var url = ev.Uri ?? "";
+        bool auth = IsAuthUrl(url);
+        bool blank = url.Length == 0 || url.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
+        bool sizedPopup = ev.WindowFeatures.HasSize;
+
+        if (sizedPopup && _webEnv != null && (auth || blank || IsSameApp(url)))
+        {
+            var deferral = ev.GetDeferral();
+            AuthPopupWindow? popup = null;
+            try
+            {
+                popup = new AuthPopupWindow(this, ev.WindowFeatures);
+                popup.Show();
+                ev.NewWindow = await popup.InitAsync(_webEnv, WebViewEnvironment.ProfileNameFor(_app.Id));
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Write($"[{_app.Name}] auth popup failed: {ex.Message}");
+                try { popup?.Close(); } catch { }
+                ev.Handled = true;
+                if (!blank) OpenInBrowser(url);
+            }
+            finally { deferral.Complete(); }
+            return;
+        }
+
+        ev.Handled = true;
+        if (auth) Web.CoreWebView2.Navigate(url);
+        else if (!blank) OpenInBrowser(url);
+    }
+
     /// <summary>True si la URL pertenece al mismo dominio raíz que la app (queda en el panel).</summary>
     private bool IsSameApp(string url)
     {
@@ -1047,8 +1090,7 @@ public partial class AppHostWindow : Window
         {
             var host = new Uri(url).Host;
             // Flujos de login federado (Google, Microsoft, etc.) deben quedar en el panel.
-            if (AuthHosts.Any(a => host.EndsWith(a, StringComparison.OrdinalIgnoreCase)))
-                return true;
+            if (IsAuthUrl(url)) return true;
 
             var target = RootDomain(host);
             var appHost = RootDomain(new Uri(_app.Url).Host);

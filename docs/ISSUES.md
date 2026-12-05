@@ -132,6 +132,12 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-051 | Aceptado | Baja | [webview] [proxy] | Tras una caída del navegador, el entorno nuevo aplica el proxy pendiente sin reiniciar |
 | QP-052 | Por verificar | Baja | [webview] | `OnProcessFailed` resetea el entorno quizás antes de liberar el UserDataFolder |
 
+**Cambio suelto** (logins en el panel, sin commit)
+
+| ID | Estado | Sev. | Área | Título |
+|---|---|---|---|---|
+| QP-053 | Por verificar | Media | [webview] | Logins abiertos en ventana nueva quedan en el panel: sin prueba en ejecución |
+
 ---
 
 ## Entradas abiertas
@@ -351,6 +357,17 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 - **Síntoma posible:** si un panel se reabre justo después de una caída del navegador y los argumentos cambiaron (proxy pendiente), `CreateAsync` podría fallar con 0x8007139F porque el navegador viejo todavía no liberó el UserDataFolder.
 - **Cómo reproducir:** con un proxy pendiente de reinicio, matar el `msedgewebview2.exe` principal con un panel abierto y reabrir enseguida, con `QUICKPANEL_DEBUG=1`.
 - **Solución propuesta:** resetear solo desde `BrowserProcessExited` (que llega cuando el proceso ya salió) y que `OnProcessFailed` deje de llamar `ResetAsync` en el caso del navegador.
+
+### QP-053 — Logins abiertos en ventana nueva quedan en el panel: sin prueba en ejecución
+- **Estado:** Por verificar · **Severidad:** Media · **Área:** [webview] · **Origen:** cambio suelto (logins en el panel)
+- **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `OnNewWindowRequested`, `IsAuthUrl`; `AppWindow/AuthPopupWindow.cs`.
+- **Síntoma previo:** `NewWindowRequested` mandaba todo al navegador sin mirar la URL; "Acceder" de la página de Calendar (`<a target="_blank">` a `accounts.google.com`), "Agregar otra cuenta" de Gmail y los popups OAuth se logueaban en el navegador y no en el panel.
+- **Riesgos a mirar:** la ventana emergente comparte perfil con el panel (`NewWindow` debe venir del mismo perfil o WebView2 lanza); un `window.open` con tamaño de la propia app (ej. "abrir en ventana nueva" de Gmail) ahora abre en la ventana emergente y no en el navegador.
+- **Cómo verificar:**
+  - [ ] Calendar deslogueado → "Acceder": el login de Google se hace en el panel y termina en Calendar.
+  - [ ] Gmail → avatar → "Agregar otra cuenta": el login queda en el panel y abre `/u/1`.
+  - [ ] Una app con "Continuar con Google" en popup (ej. Notion): se abre una ventana de QuickPanel, al terminar se cierra sola y la app queda logueada; el panel no se oculta mientras la ventana tiene el foco.
+  - [ ] Un link externo normal (`target=_blank` a otro dominio) sigue yendo al navegador.
 
 ---
 

@@ -18,6 +18,16 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ---
 
+## 2026-12-05 — Los logins en ventana nueva quedan en el panel
+- **Spec:** sin spec
+- **Commits:** sin commit
+- **Qué cambió:**
+  - `NewWindowRequested` ya no manda todo al navegador: un link `_blank` a un proveedor de login (`AuthHosts`) se navega en el panel ("Acceder" de Calendar, "Agregar otra cuenta" de Gmail).
+  - Un `window.open` con tamaño (popup OAuth) de la app, de un login o en blanco se abre en una ventana de QuickPanel con el mismo perfil, para conservar `window.opener`; se cierra con `window.close()`.
+  - `AuthHosts` compara por dominio exacto o subdominio (antes `EndsWith` aceptaba, por ejemplo, `notfacebook.com`).
+- **Piezas nuevas:** `AppWindow/AuthPopupWindow.cs`; `AppHostWindow.OnNewWindowRequested` / `IsAuthUrl`. Sin settings ni claves nuevas.
+- **Pendiente:** QP-053 (prueba manual).
+
 ## 2026-11-29 — Preview nítida, switch de precarga y robustez
 - **Spec:** docs/specs/002-lote-preview-y-robustez/
 - **Commits:** `5e697b0`
