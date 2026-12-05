@@ -20,7 +20,7 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ## 2026-12-05 — Íconos correctos
 - **Spec:** docs/specs/004-iconos-correctos/
-- **Commits:** sin commit
+- **Commits:** `41ad634`
 - **Qué cambió:**
   - "Agregar app", la barra del panel y el gestor de apps pasan por `IconCache` (antes cargaban `favicon.ico` directo): ChatGPT, Notion y Discord ya muestran ícono.
   - La cadena de fuentes solo acepta respuestas que son imagen; el dominio base usa `LinkClassifier.RegistrableDomain`.

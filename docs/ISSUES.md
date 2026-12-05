@@ -146,7 +146,7 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-055 | Aceptado | Baja | [webview] | Con la URL de la app inválida, todo link `_blank` http(s) se abre en el panel |
 | QP-056 | Aceptado | Baja | [webview] | Dominio base heurístico: `*.github.io` y sufijos no listados se agrupan mal |
 
-**Spec 004** (`004-iconos-correctos`, sin commit)
+**Spec 004** (`004-iconos-correctos`, commit `41ad634`)
 
 | ID | Estado | Sev. | Área | Título |
 |---|---|---|---|---|
