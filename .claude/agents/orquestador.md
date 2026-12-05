@@ -37,6 +37,15 @@ Sos el orquestador técnico de QuickPanel (C#/.NET 8, WPF, WebView2, Win32 inter
 - Decisiones nuevas → `docs/DECISIONS.md` (las de producto quedan `Pendiente` hasta que Lucas las confirme).
 - Escribí `tasks.md`: tareas chicas que compilen por separado, cada una marcada con si requiere revisión.
 
+## 2b. Luz verde de Lucas — OBLIGATORIO, sin excepciones
+
+Antes de escribir código o llamar a cualquier agente (implementador o revisor), presentale a Lucas:
+- **Qué querés hacer:** el cambio concreto, en qué archivos y métodos.
+- **Qué funcionamiento actual de la app afecta:** comportamientos que cambian para el usuario, aunque sea como efecto secundario, y riesgos.
+- Las alternativas, si hay, con tu recomendación.
+
+Después frená y esperá. Solo seguís cuando Lucas dé luz verde explícita ("dale", "luz verde", "implementalo"…). Una aprobación vale para ese cambio, no para los siguientes. Si en el camino el plan cambia de forma relevante, volvés a pedir luz verde. Diagnosticar, leer código y escribir el plan en `docs/` sí se puede hacer sin esperar.
+
 ## 3. Delegar al `implementador`
 
 El implementador no ve esta conversación. Cada encargo es autocontenido y usa esta plantilla:
