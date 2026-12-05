@@ -18,6 +18,16 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 
 ---
 
+## 2026-12-05 — Íconos correctos
+- **Spec:** docs/specs/004-iconos-correctos/
+- **Commits:** sin commit
+- **Qué cambió:**
+  - "Agregar app", la barra del panel y el gestor de apps pasan por `IconCache` (antes cargaban `favicon.ico` directo): ChatGPT, Notion y Discord ya muestran ícono.
+  - La cadena de fuentes solo acepta respuestas que son imagen; el dominio base usa `LinkClassifier.RegistrableDomain`.
+  - Si el host de la app no tiene `favicon.ico` propio, el panel adopta el favicon que declara la página (D-019): Calendar deja de mostrar la "G". El preset de Calendar trae su ícono explícito.
+- **Piezas nuevas:** `IconCache.Adopt` / `AdoptCore` / `OfferPageIcon`; `FaviconChanged` en `AppHostWindow`; `IconUpdated` en `ManageAppsWindow` y `AddAppDialog`; `IconUrl` en los presets. Sin settings ni claves nuevas.
+- **Pendiente:** prueba manual (checklist en `tasks.md`); QP-057 a QP-060.
+
 ## 2026-12-05 — Enrutado de links unificado
 - **Spec:** docs/specs/003-enrutado-de-links/
 - **Commits:** `404658f`
@@ -60,17 +70,8 @@ relevante. Las 5 entradas más recientes van completas; las anteriores se conden
 - **Piezas nuevas:** `CloudSyncService.SyncCoreAsync` (privado). Sin settings ni claves nuevas.
 - **Pendiente:** prueba manual (checklist en `tasks.md`); QP-046 a QP-048 y QP-050 (riesgos que señaló la revisión, previos o inocuos).
 
-## nov 2026 — Iteración 3: toast propio, descargas al navegador y proxy
-- **Spec:** sin spec (prompt de la iteración 3, antes de este sistema)
-- **Commits:** `705d040`
-- **Qué cambió:**
-  - Toast propio con borde que se consume como timer, apilado y pausa al pasar el mouse.
-  - Las descargas de los paneles se entregan al navegador anfitrión por rebote en `127.0.0.1`; fallback a Descargas con toast.
-  - Proxy global (Sistema / Manual) con reinicio de la app.
-- **Piezas nuevas:** `Services/ToastService.cs`, `Overlay/ToastWindow.cs`, `Services/Downloads/{DownloadBridge,LoopbackFileServer,BrowserLauncher}.cs`, `WebViewEnvironment.BuildArguments()`, `App.RestartAppAsync()`. Settings: `SendDownloadsToBrowser`, `ProxyMode`, `ProxyServer`, `ProxyBypass` (propios del equipo).
-- **Pendiente:** QP-029 (prueba en ejecución) y QP-030 a QP-045.
-
 ## Anteriores
+- **Iteración 3 (nov 2026, `705d040`)** — Toast propio, descargas al navegador por rebote en `127.0.0.1`, proxy global con reinicio. Pendiente: QP-029 a QP-045.
 - **Iteración 2 (nov 2026, `eb2f039`…`cd09eb3`)** — Precalentamiento de WebView2, precarga al pasar el mouse (`PreloadPanels`), fundido de la preview. Pendiente: QP-018 a QP-028; D-016.
 - **Iteración 1 (nov 2026, `496a713`)** — IconCache sin bloquear la UI, `SaveSoon`, `history.json`, capturas de preview cada 30 s, reposo ligero (`LowMemoryWhenHidden`), `DebugLog`/`PerfLog`. Pendiente: QP-001 a QP-017.
 - **1.0.17** — Modo escritorio con dock en 4 bordes y overlays por monitor; asa movible; sección Dock en Configuración; tamaño del dock (Normal / Mediano / Delgado); animación de apertura (Quick / Fancy / Off); sync por equipo (`PreserveDeviceLocal`); switches MD3; editar app; dock solo con clic; ocultar asa y ocultar en pantalla completa; reordenar arrastrando.

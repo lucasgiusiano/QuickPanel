@@ -31,6 +31,7 @@ un agente queda `Pendiente` hasta que Lucas lo confirme.
 | D-016 | Pendiente | Una sola instancia por app entre ventanas |
 | D-017 | Vigente | Trabajo con agentes y `docs/` como memoria |
 | D-018 | Vigente | Un solo clasificador de links: dominio base o login → panel |
+| D-019 | Vigente | Ícono declarado por la página cuando el host no tiene `favicon.ico` propio |
 
 ## Decisiones
 
@@ -122,3 +123,10 @@ un agente queda `Pendiente` hasta que Lucas lo confirme.
 - **Por qué:** con dos reglas distintas, el cambio de cuenta de Gmail (ventana nueva al mismo dominio) salía al navegador. Es el modelo de Nativefier; Ferdium confirma que los popups OAuth necesitan ventana hija con `window.opener`.
 - **Descartado:** regla `/u/N` solo para Google; comparar por host exacto (rompe apps con varios subdominios como Slack); lista completa de sufijos públicos; reglas por app estilo Rambox/Wavebox (posible mejora futura).
 - **Consecuencia aceptada:** links `_blank` del mismo dominio base (Meet desde Calendar, Docs desde Gmail) reemplazan el contenido del panel en vez de abrir el navegador.
+
+### D-019 — Ícono declarado por la página cuando el host no tiene `favicon.ico` propio
+- **Estado:** Vigente · **Fecha:** 2026-12-05 (spec 004)
+- **Decisión (Lucas):** si el `favicon.ico` del host de la app no es una imagen válida, al cargar el panel se adopta el favicon que declara la página (URL que informa WebView2, descargada en tamaño original), una vez por app y por sesión y solo en el host exacto de la app. Los presets pueden traer una URL de ícono explícita (Calendar). Todos los consumidores pasan por `IconCache`.
+- **Por qué:** DuckDuckGo y Google s2 devuelven el ícono del dominio padre para subdominios de Google (Calendar mostraba la "G"); solo la página con sesión declara el ícono real. Reemplaza en parte la decisión no registrada de no usar el favicon de WebView2: se descartó por calidad porque se usaba la imagen reducida de `GetFaviconAsync`; acá se descarga la URL original.
+- **Descartado:** íconos empaquetados (marcas dentro del paquete de Store); `GetFaviconAsync`; adoptar siempre el ícono de la página (rompe apps con `favicon.ico` propio y captura badges).
+- **Consecuencia aceptada:** favicons dinámicos (fecha de Calendar, punto de no leídos) quedan como estaban al primer panel de la sesión.

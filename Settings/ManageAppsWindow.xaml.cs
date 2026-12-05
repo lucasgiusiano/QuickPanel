@@ -27,13 +27,39 @@ public partial class ManageAppsWindow : Window
         _manager = manager;
         InitializeComponent();
         BuildRows();
+        IconCache.IconUpdated += OnIconUpdated;
         // Íconos, colores, nombres y carpetas editados acá: reflejarlos en docks/menús.
-        Closed += (_, _) => App.RefreshAppLists();
+        Closed += (_, _) =>
+        {
+            IconCache.IconUpdated -= OnIconUpdated;
+            App.RefreshAppLists();
+        };
+    }
+
+    // Border del ícono de cada fila por clave de ícono (se vacía en BuildRows).
+    private readonly Dictionary<string, List<Border>> _iconBorders = new();
+
+    private static Image MakeIconImage(ImageSource src) =>
+        new Image { Source = src, Width = 20, Height = 20,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+
+    /// <summary>IconUpdated llega en cualquier hilo. Se completa el ícono in situ: no se
+    /// reconstruyen las filas para no perder foco/edición de los TextBox.</summary>
+    private void OnIconUpdated(string key)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_iconBorders.TryGetValue(key, out var list)) return;
+            var img = IconCache.TryGetCached(key);
+            if (img == null) return;
+            foreach (var b in list) b.Child = MakeIconImage(img);
+        });
     }
 
     private void BuildRows()
     {
         Rows.Children.Clear();
+        _iconBorders.Clear();
         var s = SettingsService.Current;
         var all = s.Apps;
 
@@ -144,9 +170,14 @@ public partial class ManageAppsWindow : Window
             Background = AccentBrush(app) ?? (Brush)FindResource("Md3SurfaceContainerHigh")
         };
         var img = LoadIcon(app);
-        if (img != null)
-            icon.Child = new Image { Source = img, Width = 20, Height = 20,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (img != null) icon.Child = MakeIconImage(img);
+        // Registrar el Border para completarlo si el ícono llega después (IconUpdated).
+        if (!app.HasCustomIcon)
+        {
+            var ik = IconCache.KeyFor(app);
+            if (!_iconBorders.TryGetValue(ik, out var lst)) _iconBorders[ik] = lst = new List<Border>();
+            lst.Add(icon);
+        }
         Grid.SetColumn(icon, 1);
         grid.Children.Add(icon);
 
@@ -759,14 +790,18 @@ public partial class ManageAppsWindow : Window
             var cached = IconCache.TryGetCached(IconCache.KeyFor(app));
             if (cached != null) return cached;
 
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.UriSource   = app.HasCustomIcon
-                ? new Uri(app.IconPath)
-                : new Uri(AppEntry.FaviconFor(app.Url));
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.EndInit();
-            return bmp;
+            if (app.HasCustomIcon)
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource   = new Uri(app.IconPath);
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                return bmp;
+            }
+
+            // Favicon remoto: por IconCache (descarga en segundo plano, puede ser null).
+            return IconCache.Get(IconCache.KeyFor(app));
         }
         catch { return null; }
     }

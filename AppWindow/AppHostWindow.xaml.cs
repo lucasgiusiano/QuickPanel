@@ -678,6 +678,24 @@ public partial class AppHostWindow : Window
                 OpenInBrowser(ev.Uri);
             };
 
+            // Favicon que declara la página: solo se ofrece a IconCache, que lo adopta si el
+            // host no tiene favicon.ico propio (D-019). Se ignora fuera del host de la app
+            // (login en otro dominio, etc.) y en apps con ícono custom.
+            Web.CoreWebView2.FaviconChanged += (sender, _) =>
+            {
+                try
+                {
+                    if (sender is not Microsoft.Web.WebView2.Core.CoreWebView2 core) return;
+                    var fav = core.FaviconUri;
+                    if (string.IsNullOrEmpty(fav) || _app.HasCustomIcon) return;
+                    if (!Uri.TryCreate(core.Source, UriKind.Absolute, out var cur) ||
+                        !Uri.TryCreate(_app.Url, UriKind.Absolute, out var appUri)) return;
+                    if (!string.Equals(cur.IdnHost, appUri.IdnHost, StringComparison.OrdinalIgnoreCase)) return;
+                    IconCache.OfferPageIcon(IconCache.KeyFor(_app), fav);
+                }
+                catch { }
+            };
+
             Web.CoreWebView2.DocumentTitleChanged += (_, _) =>
             {
                 var t = Web.CoreWebView2.DocumentTitle;
@@ -773,15 +791,10 @@ public partial class AppHostWindow : Window
             var cached = IconCache.TryGetCached(IconCache.KeyFor(_app));
             if (cached != null) { TitleIcon.Source = cached; return; }
 
-            // Sin respaldo todavía: aproximado remoto, cargado de forma asíncrona por WPF.
-            var url = string.IsNullOrEmpty(_app.Favicon) ? AppEntry.FaviconFor(_app.Url) : _app.Favicon;
-            if (string.IsNullOrEmpty(url)) return;
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.UriSource = new Uri(url);
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.EndInit();
-            TitleIcon.Source = img;
+            // Sin respaldo todavía: Get lanza la descarga en segundo plano (cadena de fuentes
+            // validada) y OnIconUpdated completa el ícono cuando llegue.
+            var img = IconCache.Get(IconCache.KeyFor(_app));
+            if (img != null) TitleIcon.Source = img;
         }
         catch { }
     }

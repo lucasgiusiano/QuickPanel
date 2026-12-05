@@ -24,10 +24,10 @@ namespace QuickPanel.Services;
 /// responde, <see cref="FaviconSources"/> prueba otras fuentes en orden antes de
 /// resignarse a la inicial del nombre en el círculo.
 ///
-/// Antes se probaba además capturar el favicon real desde el WebView2 de cada panel
-/// (evento FaviconChanged). Se sacó: la calidad terminaba siendo peor que pedir el
-/// favicon.ico directo del host (WebView2 entrega el ícono ya reducido al tamaño de
-/// pestaña), y agregaba una segunda procedencia de ícono que había que arbitrar.
+/// Excepción controlada (D-019): si el host no tiene favicon.ico propio (404 o no-imagen),
+/// el panel ofrece la URL de ícono que declara la página (<see cref="OfferPageIcon"/>) y
+/// se descarga el archivo ORIGINAL por HTTP (<see cref="Adopt"/>), nunca el ícono reducido
+/// que entrega WebView2. Si el host sí tiene favicon.ico propio, ese manda.
 /// </summary>
 public static class IconCache
 {
@@ -35,6 +35,9 @@ public static class IconCache
     private static readonly HashSet<string> _retrying = new();
     // Caché negativa: clave -> instante hasta el cual no se reintenta la descarga. Protegida por _lock.
     private static readonly Dictionary<string, DateTime> _failedUntil = new();
+    // Ícono de página: claves ya resueltas (host con ícono propio o ya adoptado) e intentos "key|url" ya hechos. Protegidas por _lock.
+    private static readonly HashSet<string> _pageIconResolved = new();
+    private static readonly HashSet<string> _pageIconTried = new(); // "key|url"
     private static readonly object _lock = new();
     private static bool _preloaded;
 
@@ -116,7 +119,11 @@ public static class IconCache
         var img = DecodeFrozen(bytes);
         if (img == null) return null;
 
-        lock (_lock) { _cache[key] = img; }
+        lock (_lock)
+        {
+            // No pisar un ícono recién adoptado con el viejo del disco.
+            if (!_cache.TryAdd(key, img)) img = _cache[key];
+        }
         return img;
     }
 
@@ -162,6 +169,126 @@ public static class IconCache
                 // En finally para que una excepción no deje la clave trabada como "en curso".
                 lock (_lock) { _retrying.Remove(key); }
             }
+        });
+    }
+
+    /// <summary>Descarga <paramref name="iconUrl"/> en segundo plano y la guarda como ícono
+    /// de <paramref name="key"/>, reemplazando lo que hubiera (memoria y disco). Solo
+    /// http/https; si lo descargado no decodifica (ej. SVG) se descarta. No bloquea.</summary>
+    public static void Adopt(string key, string iconUrl) =>
+        Task.Run(() => { try { AdoptCore(key, iconUrl); } catch { } });
+
+    /// <summary>Versión bloqueante de <see cref="Adopt"/>: SOLO desde Task.Run. Devuelve
+    /// true si el ícono se guardó. Si hay otra descarga en curso para la clave espera su
+    /// turno (máx. ~120 s) en vez de descartar el pedido.</summary>
+    private static bool AdoptCore(string key, string iconUrl)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(iconUrl) || !IsHttp(iconUrl)) return false;
+
+        bool added = false;
+        for (int i = 0; i < 600 && !added; i++)
+        {
+            lock (_lock) { added = _retrying.Add(key); }
+            if (!added) Thread.Sleep(200);
+        }
+        if (!added)
+        {
+            if (DebugLog.Enabled) DebugLog.Write($"[perf] adopt {iconUrl} abandonado: clave {key} ocupada");
+            return false;
+        }
+
+        try
+        {
+            // Clave == URL (presets): si otro hilo ya la dejó en caché mientras esperábamos, listo.
+            if (string.Equals(key, iconUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                lock (_lock) { if (_cache.ContainsKey(key)) return true; }
+            }
+
+            for (int attempt = 1; attempt <= MaxAttemptsPerSource; attempt++)
+            {
+                try
+                {
+                    var bytes = _http.GetByteArrayAsync(iconUrl).GetAwaiter().GetResult();
+                    var img = bytes is { Length: > 0 } ? DecodeFrozen(bytes) : null;
+                    if (img == null)
+                    {
+                        if (DebugLog.Enabled) DebugLog.Write($"[perf] adopt {iconUrl} no es imagen decodificable");
+                        return false; // contenido no válido: reintentar no cambia nada
+                    }
+                    StoreRemote(key, img, bytes);
+                    lock (_lock) { _failedUntil.Remove(key); }
+                    if (DebugLog.Enabled) DebugLog.Write($"[perf] adopt {iconUrl} -> {key} ok");
+                    IconUpdated?.Invoke(key);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    if (DebugLog.Enabled) DebugLog.Write($"[perf] adopt {iconUrl} intento {attempt} error {ex.GetType().Name}");
+                    if (attempt < MaxAttemptsPerSource) Thread.Sleep(200 * attempt);
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            lock (_lock) { _retrying.Remove(key); }
+        }
+    }
+
+    /// <summary>Ofrece el ícono que declara la página para la app cuya clave es
+    /// <paramref name="key"/>. Solo se adopta si una respuesta HTTP demuestra que el host NO
+    /// tiene favicon.ico propio válido (no-imagen o error HTTP con código). Los fallos de red
+    /// no adoptan y permiten reintentar en la próxima FaviconChanged. No bloquea.</summary>
+    public static void OfferPageIcon(string key, string pageIconUrl)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(pageIconUrl)) return;
+        if (!IsHttp(key) || !IsHttp(pageIconUrl)) return; // key no http = ícono custom
+        // Es el favicon.ico por defecto que Chromium asume cuando la página no declara ninguno.
+        if (string.Equals(pageIconUrl, key, StringComparison.OrdinalIgnoreCase)) return;
+
+        var attemptId = key + "|" + pageIconUrl;
+        lock (_lock)
+        {
+            if (_pageIconResolved.Contains(key) || !_pageIconTried.Add(attemptId)) return;
+        }
+
+        Task.Run(() =>
+        {
+            try
+            {
+                bool sinIcono;
+                try
+                {
+                    var bytes = _http.GetByteArrayAsync(key).GetAwaiter().GetResult();
+                    if (bytes is { Length: > 0 } && DecodeFrozen(bytes) != null)
+                    {
+                        lock (_lock) { _pageIconResolved.Add(key); }
+                        if (DebugLog.Enabled) DebugLog.Write($"[perf] page-icon {pageIconUrl}: host {key} tiene ícono propio");
+                        return;
+                    }
+                    sinIcono = true; // 200 con vacío o no-imagen
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode is { } sc
+                    && (int)sc >= 400 && (int)sc < 500 && (int)sc != 408 && (int)sc != 429)
+                {
+                    sinIcono = true; // 404, 403…: el host respondió que no hay ícono
+                }
+                catch (Exception ex)
+                {
+                    // Timeout, sin red, etc.: no se sabe nada; permitir reintentar luego.
+                    lock (_lock) { _pageIconTried.Remove(attemptId); }
+                    if (DebugLog.Enabled) DebugLog.Write($"[perf] page-icon {pageIconUrl}: sondeo de {key} falló ({ex.GetType().Name}), no se adopta");
+                    return;
+                }
+
+                if (!sinIcono) return;
+                if (DebugLog.Enabled) DebugLog.Write($"[perf] page-icon {pageIconUrl}: host {key} sin ícono, adoptando");
+                bool ok = AdoptCore(key, pageIconUrl);
+                if (ok) lock (_lock) { _pageIconResolved.Add(key); }
+                if (DebugLog.Enabled) DebugLog.Write($"[perf] page-icon {pageIconUrl}: adopción {(ok ? "ok" : "fallida")}");
+            }
+            catch { /* optimización de ícono: nunca debe propagar */ }
         });
     }
 
@@ -265,7 +392,16 @@ public static class IconCache
                     var bytes = _http.GetByteArrayAsync(url).GetAwaiter().GetResult();
                     if (DebugLog.Enabled)
                         DebugLog.Write($"[perf] favicon {url} intento {attempt} {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F1} ms ok {bytes?.Length ?? 0} bytes");
-                    if (bytes is { Length: > 0 }) return bytes;
+                    if (bytes is { Length: > 0 })
+                    {
+                        // Solo se acepta si decodifica como imagen: un 200 con HTML (o un 404
+                        // con cuerpo) no debe cortar la cadena. Sin reintento: el contenido
+                        // no va a cambiar, se pasa a la siguiente fuente.
+                        if (DecodeFrozen(bytes) != null) return bytes;
+                        if (DebugLog.Enabled)
+                            DebugLog.Write($"[perf] favicon {url} no es imagen, siguiente fuente");
+                        break;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -305,7 +441,7 @@ public static class IconCache
 
         yield return $"https://icons.duckduckgo.com/ip3/{host}.ico";
 
-        var root = RootDomain(host);
+        var root = QuickPanel.Core.LinkClassifier.RegistrableDomain(host);
         if (root != host)
         {
             yield return $"https://{root}/favicon.ico";
@@ -313,15 +449,6 @@ public static class IconCache
         }
 
         yield return $"https://www.google.com/s2/favicons?sz=128&domain={root}";
-    }
-
-    /// <summary>Aproxima el dominio raíz quedándose con las últimas dos etiquetas
-    /// (ej. mail.google.com -> google.com). No es exacto para TLDs compuestos
-    /// (co.uk, com.ar…), pero acá solo se usa como red de seguridad final.</summary>
-    private static string RootDomain(string host)
-    {
-        var parts = host.Split('.');
-        return parts.Length > 2 ? string.Join('.', parts[^2..]) : host;
     }
 
     private static bool IsHttp(string s) =>

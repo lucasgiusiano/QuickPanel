@@ -146,6 +146,15 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 | QP-055 | Aceptado | Baja | [webview] | Con la URL de la app inválida, todo link `_blank` http(s) se abre en el panel |
 | QP-056 | Aceptado | Baja | [webview] | Dominio base heurístico: `*.github.io` y sufijos no listados se agrupan mal |
 
+**Spec 004** (`004-iconos-correctos`, sin commit)
+
+| ID | Estado | Sev. | Área | Título |
+|---|---|---|---|---|
+| QP-057 | Por verificar | Media | [icons] | Íconos correctos (spec 004): sin prueba en ejecución |
+| QP-058 | Aceptado | Baja | [icons] | El ícono adoptado de la página queda fijo en disco y no se revierte |
+| QP-059 | Aceptado | Baja | [icons] | Apps que redirigen a otro host (ChatGPT) nunca adoptan el ícono de la página |
+| QP-060 | Abierto | Baja | [icons] | `AppHostWindow.LoadIcon` lee el ícono custom en el hilo de UI |
+
 ---
 
 ## Entradas abiertas
@@ -377,6 +386,17 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
   - [ ] Una app con "Continuar con Google" en popup (ej. Notion): se abre una ventana de QuickPanel, al terminar se cierra sola y la app queda logueada; el panel no se oculta mientras la ventana tiene el foco.
   - [ ] Un link externo normal (`target=_blank` a otro dominio) sigue yendo al navegador.
 
+### QP-057 — Íconos correctos (spec 004): sin prueba en ejecución
+- **Estado:** Por verificar · **Severidad:** Media · **Área:** [icons] · **Origen:** spec 004
+- **Dónde:** `Services/IconCache.cs` (`DownloadWithFallback`, `Adopt`, `AdoptCore`, `OfferPageIcon`); `AppWindow/AppHostWindow.xaml.cs` (`FaviconChanged`, `LoadIcon`); `Settings/AddAppDialog.xaml.cs`; `Settings/ManageAppsWindow.xaml.cs`.
+- **Cómo verificar:** checklist de `docs/specs/004-iconos-correctos/tasks.md`. Con `QUICKPANEL_DEBUG=1`, `debug.log` registra la URL ofrecida por la página, el resultado del sondeo y si se adoptó.
+
+### QP-060 — `AppHostWindow.LoadIcon` lee el ícono custom en el hilo de UI
+- **Estado:** Abierto · **Severidad:** Baja · **Área:** [icons] · **Origen:** revisión de la spec 004
+- **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `LoadIcon` (usa `IconCache.Get`, que lee rutas locales de forma sincrónica).
+- **Síntoma posible:** con un ícono custom en una ruta de red lenta y sin caché, abrir el panel bloquea la UI un momento. Mismo problema que QP-006 en el dock. Además, si el archivo custom existe pero no es una imagen válida, ya no se muestra el favicon remoto como respaldo.
+- **Solución propuesta:** la misma que QP-006 (lectura local en segundo plano con `IconUpdated`).
+
 ### QP-054 — Popup de login abierto con `window.open` sin tamaño se navega en el panel y pierde `window.opener`
 - **Estado:** Abierto · **Severidad:** Media · **Área:** [webview] · **Origen:** spec 003 (riesgo conocido; Ferdium #2538)
 - **Dónde:** `AppWindow/AppHostWindow.xaml.cs` → `OnNewWindowRequested` (usa `WindowFeatures.HasSize` para decidir popup).
@@ -389,6 +409,8 @@ tiempos `[perf]` (apertura de panel, `SettingsService.Save` > 5 ms, `RebuildApps
 
 ## Aceptados (conocidos, sin arreglo previsto)
 
+- **QP-058 [icons] El ícono adoptado de la página queda fijo en disco y no se revierte.** `IconCache.AdoptCore` lo guarda bajo la key de la app; `OfferPageIcon` lo actualiza como mucho una vez por sesión y no lo revierte si el sitio empieza a servir `favicon.ico` propio. En Calendar muestra la fecha del primer panel de la sesión. Se acepta (D-019); si molesta, borrar `%AppData%\QuickPanel\IconCache`.
+- **QP-059 [icons] Apps que redirigen a otro host nunca adoptan el ícono de la página.** El filtro de `FaviconChanged` exige el host exacto de la app (para no tomar íconos de logins o páginas de marketing); `chat.openai.com` redirige a `chatgpt.com`. Dependen de DuckDuckGo / s2, que hoy dan bien. Se acepta; el usuario puede corregir la URL de la app.
 - **QP-055 [webview] Con la URL de la app inválida, todo link `_blank` http(s) se abre en el panel.** `LinkClassifier.IsInternal` devuelve true si `_app.Url` no parsea como absoluta ("ante la duda, no sacar del panel", como hacía `IsSameApp` en navegaciones). Solo pasa con un `settings.json` editado a mano: los diálogos siempre anteponen `https://`. Se acepta.
 - **QP-056 [webview] Dominio base heurístico.** `LinkClassifier.RegistrableDomain` usa 2 etiquetas, o 3 bajo un ccTLD con segundo nivel conocido (`com.uy`, `co.uk`…), sin la lista de sufijos públicos. `user.github.io` agrupa todo `github.io` (ya pasaba) y sufijos no listados se agrupan de más. Se acepta: no se agregan paquetes; si molesta un caso concreto, se suma al set.
 
